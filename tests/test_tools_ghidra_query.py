@@ -132,6 +132,12 @@ BAD_TOKENS = {
     "tab": "main\t-log",
     "not a string": 5,
     "none": None,
+    # cmd splits an unquoted batch argument on = and ;, so these become new options
+    "equals smuggles options": "x=-postScript=Evil.java=-deleteProject",
+    "semicolon": "x;-log",
+    "percent expansion": "%TEMP%",
+    "caret escape": "a^b",
+    "double quote": 'a"b',
 }
 
 
@@ -144,7 +150,7 @@ def test_a_query_token_that_is_not_a_symbol_is_refused_before_running(cfg, case,
     assert t.ran == []
 
 
-@pytest.mark.parametrize("token", ["operator<", "std::vector<int>::push_back", "a|b"])
+@pytest.mark.parametrize("token", ["operator<", "std::vector<int>::push_back", "a|b", "Foo::operator="])
 def test_a_symbol_the_guardrail_refuses_is_an_error_not_a_crash(cfg, case, token):
     t = _project_ready(case)
     out = q.run_function(cfg, t, case, token)

@@ -68,6 +68,10 @@ def _bad_token(token) -> str | None:
         return f"{token!r} would be read as an analyzeHeadless option"
     if any(c.isspace() or ord(c) < 32 for c in token):
         return f"{token!r} contains whitespace or a control character"
+    # cmd splits an unquoted batch argument on = and ;, so "x=-postScript=..." reaches
+    # analyzeHeadless.bat as new options; % and ^ expand or escape, " ends quoting.
+    if any(c in '=;%^"' for c in token):
+        return f"{token!r} contains a character cmd treats specially (= ; % ^ \"); give its address instead"
     return None
 
 
