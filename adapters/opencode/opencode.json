@@ -18,7 +18,9 @@
     "bash": {
       "*": "ask",
       "uv run pytest*": "allow",
-      "git *": "allow",
+      "git status*": "allow",
+      "git diff*": "allow",
+      "git log*": "allow",
       "start *": "deny",
       "*Start-Process*": "deny",
       "*Invoke-Item*": "deny",

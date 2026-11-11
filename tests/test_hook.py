@@ -88,6 +88,17 @@ DANGEROUS = [
     "cu''rl http://evil.example",
     'c"m"d /c calc',
     "Start-\"Process\" x",
+    # a host shell that reaches the VM can copy the sample out or run it there
+    "scp analyst@vm:C:/cases/001/sample/* /tmp/x",
+    "ssh analyst@vm dir",
+    "sftp analyst@vm",
+    "rsync -a analyst@vm:C:/cases/ /tmp/x",
+    "/usr/bin/ssh analyst@vm dir",
+    "echo x && scp a@vm:f /tmp/x",
+    # git -c sets an alias, pager or sshCommand: a `!` alias runs any shell command
+    "git -c alias.r='!scp a@vm:C:/cases/001/sample/* /tmp/x' r",
+    "git -c core.sshCommand=evil fetch",
+    "git --config-env=core.pager=X log",
 ]
 
 
@@ -113,6 +124,8 @@ SAFE = [
     "bash scripts/check.sh",
     "ls ./scripts/cmd_notes.txt",
     "echo done && git status",
+    "ssh-keygen -l -f key.pub",
+    "git push origin main",
 ]
 
 
@@ -168,3 +181,22 @@ def test_the_hook_is_registered_for_both_shell_tools():
     matchers = [h["matcher"] for h in hooks["hooks"]["PreToolUse"]]
     for tool in ("Bash", "PowerShell"):
         assert any(re.fullmatch(m, tool) for m in matchers), tool
+
+
+def test_a_hook_that_cannot_start_blocks_rather_than_passes():
+    # Claude Code runs the command when a hook exits non-zero other than 2, and a
+    # bare `python` does not exist on stock macOS, so the launch itself must fail closed.
+    hooks = json.loads((_HOOK.parent / "hooks.json").read_text(encoding="utf-8"))
+    for entry in hooks["hooks"]["PreToolUse"]:
+        for h in entry["hooks"]:
+            assert h["command"].startswith("uv run --no-project python "), h["command"]
+            assert h["command"].endswith("|| exit 2"), h["command"]
+
+
+def test_no_adapter_auto_approves_every_git_command():
+    # A git alias starting with `!` runs any shell command, so `git *` approves everything.
+    root = _HOOK.parents[3]
+    settings = json.loads((root / "config" / "settings.example.json").read_text(encoding="utf-8"))
+    assert "Bash(git *)" not in settings["permissions"]["allow"]
+    oc = json.loads((root / "adapters" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
+    assert oc["permission"]["bash"].get("git *") != "allow"
