@@ -1,13 +1,27 @@
+<div align="center">
+
 # Static Malware Analyzer
 
-An AI agent that reverse-engineers malicious Windows executables **without ever running them**,
-and writes an analyst-grade report. It drives real analysis tools (Ghidra, capa, FLOSS, YARA,
-Detect It Easy, ILSpy) inside an isolated VM, follows the evidence through packed and encrypted
-layers, and brings back only text.
+### An AI agent that reverse-engineers Windows malware without ever running it.
 
-Created by **Noam Abra**. Works with Claude Code and OpenCode.
+It drives Ghidra, capa, FLOSS, YARA, Detect It Easy and ILSpy inside an isolated VM, follows the
+evidence through packed and encrypted layers, and hands you an analyst-grade report.
+Only text ever leaves the VM.
 
-> ⚠️ This tool handles **live malware**. Read [`docs/SAFETY.md`](docs/SAFETY.md) before you
+[![License: MIT](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
+[![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square)](adapters/claude-code)
+[![OpenCode adapter](https://img.shields.io/badge/OpenCode-adapter-555555?style=flat-square)](adapters/opencode/README.md)
+[![Static analysis only](https://img.shields.io/badge/analysis-static_only-2ea44f?style=flat-square)](docs/SAFETY.md)
+
+[What it does](#what-it-does) · [How it stays safe](#how-it-stays-safe) · [Setup](#setup-in-this-order) · [First analysis](#your-first-analysis) · [Safety model](docs/SAFETY.md)
+
+Created by **Noam Abra**
+
+</div>
+
+> [!WARNING]
+> This tool handles **live malware**. Read [`docs/SAFETY.md`](docs/SAFETY.md) before you
 > point it at a real sample, and never run it on a machine you care about.
 
 ## What it does
@@ -36,10 +50,21 @@ output of every tool.
 
 ## How it stays safe
 
-```
- HOST (clean)                                   VM (disposable, no internet)
- agent CLI + local LLM    ── SSH commands ──▶   analysis tools + the sample
- cases/ (text only)       ◀── text files ────   C:\cases\...\<sha256>.bin
+```mermaid
+flowchart LR
+    subgraph HOST["Host (clean)"]
+        CLI["Claude Code or OpenCode<br/>+ guarded MCP server"]
+        CASES["cases/<br/>text only"]
+    end
+    LLM["Local LLM<br/>(your LAN)"]
+    subgraph VM["Windows VM (disposable, no internet)"]
+        TOOLS["Ghidra · capa · FLOSS<br/>YARA · DIE · ILSpy"]
+        SAMPLE[("sample as sha256.bin<br/>read-only, never run")]
+    end
+    CLI <-->|prompts| LLM
+    CLI -->|SSH: validated commands| TOOLS
+    TOOLS -->|reads as data| SAMPLE
+    TOOLS -->|text artifacts only| CASES
 ```
 
 - **The sample is data, never a program.** Every command passes a guardrail in code that
@@ -150,6 +175,16 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the design and
 [`CLAUDE.md`](CLAUDE.md) for the rules every change must follow (it is written for coding
 agents, and applies to humans too). Never commit a sample: `.gitignore` blocks the usual
 extensions, but check before every `git add`.
+
+## Responsible use
+
+This project is for defensive malware analysis and research. You are responsible for how you
+obtain, store and handle samples, and for following the laws and terms that apply to you. It
+comes with no warranty (see the license): keep the VM isolated, and revert it after each
+sample.
+
+Found a way around a guardrail? Please report it privately, as described in
+[`SECURITY.md`](SECURITY.md), not in a public issue.
 
 ## License
 
