@@ -5,7 +5,7 @@ and writes an analyst-grade report. It drives real analysis tools (Ghidra, capa,
 Detect It Easy, ILSpy) inside an isolated VM, follows the evidence through packed and encrypted
 layers, and brings back only text.
 
-Created by **Noam Abra**. Works with Claude Code (primary) and OpenCode.
+Created by **Noam Abra**. Works with Claude Code and OpenCode.
 
 > ⚠️ This tool handles **live malware**. Read [`docs/SAFETY.md`](docs/SAFETY.md) before you
 > point it at a real sample, and never run it on a machine you care about.
@@ -38,13 +38,13 @@ output of every tool.
 
 ```
  HOST (clean)                                   VM (disposable, no internet)
- Claude Code + local LLM  ── SSH commands ──▶   analysis tools + the sample
+ agent CLI + local LLM    ── SSH commands ──▶   analysis tools + the sample
  cases/ (text only)       ◀── text files ────   C:\cases\...\<sha256>.bin
 ```
 
 - **The sample is data, never a program.** Every command passes a guardrail in code that
-  refuses to run the sample or put it next to an execute or network command. A Claude Code
-  hook and a permission deny-list back it up.
+  refuses to run the sample or put it next to an execute or network command. Permission
+  rules in the agent CLI back it up (plus a blocking hook under Claude Code).
 - **Only text comes back.** Reports, logs, decompiled C and JSON cross to the host; samples,
   dumps and archives never do.
 - **No network.** The VM has no internet route, and the LLM is a local model on your LAN, so
@@ -55,8 +55,8 @@ output of every tool.
 | Need | Notes |
 |---|---|
 | A Windows analysis VM | VMware on a Windows host, or UTM on an Apple Silicon Mac. About 130 GB of disk, plus 1-2 GB per case. |
-| A host machine | Python 3.11+, [`uv`](https://docs.astral.sh/uv/) on `PATH`, and [Claude Code](https://claude.com/claude-code) (or OpenCode). |
-| A local LLM | Behind an Anthropic-compatible proxy (LiteLLM or claude-code-router). It must be strong at tool use and following instructions. |
+| A host machine | Python 3.11+, [`uv`](https://docs.astral.sh/uv/) on `PATH`, and an agent CLI: [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai). |
+| A local LLM | Any server with an OpenAI-compatible API and tool calling (Ollama, LM Studio, vLLM, llama.cpp). OpenCode connects to it directly; Claude Code needs an Anthropic-compatible proxy in front (LiteLLM or claude-code-router). It must be strong at tool use and following instructions. |
 | Time | Building the VM is the long part: plan an afternoon the first time. |
 
 ## Setup (in this order)
@@ -64,8 +64,9 @@ output of every tool.
 1. **Build the VM.** [`docs/SETUP-VM.md`](docs/SETUP-VM.md) for Windows + VMware, or
    [`docs/SETUP-VM-MAC.md`](docs/SETUP-VM-MAC.md) for an Apple Silicon Mac + UTM (mostly
    scripted).
-2. **Set up the host.** [`docs/SETUP-HOST.md`](docs/SETUP-HOST.md): install, point
-   `config/runner.toml` at the VM, and route Claude Code to your local LLM.
+2. **Set up the host.** [`docs/SETUP-HOST.md`](docs/SETUP-HOST.md): install and point
+   `config/runner.toml` at the VM. Then connect your agent CLI to the local LLM: Claude Code
+   in SETUP-HOST, OpenCode in [`adapters/opencode/README.md`](adapters/opencode/README.md).
 3. **Run the preflight checks.** [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md): a few minutes of
    commands, each catching a failure that really happened.
 
@@ -95,10 +96,11 @@ $sha                                             # copy this hash
 The case number can be any unused 3-digit number; cases are found by the hash. The `.bin`
 name keeps Windows from treating the file as a program. Never double-click anything in the VM.
 
-**3. Run the analysis** from the repo root on the host (the plugin finds its config there):
+**3. Run the analysis** from the repo root on the host (the agent finds its config there):
 
 ```bash
-claude --plugin-dir ./adapters/claude-code
+claude --plugin-dir ./adapters/claude-code     # Claude Code
+opencode                                       # or OpenCode, once the adapter is set up
 ```
 
 ```
@@ -111,8 +113,8 @@ claude --plugin-dir ./adapters/claude-code
 | `/analyze <sha256>` | The full pipeline above, ending in the report. Large binaries take a while. |
 | `/report <sha256>` | Re-render the report from what the analysis has already found. |
 
-When the agent wants to extract a hidden payload, Claude Code asks for your approval. Answer
-`y` to let it follow the chain.
+When the agent wants to extract a hidden payload, the CLI asks for your approval. Approve it
+to let the agent follow the chain.
 
 **4. Read the report** at `cases/<NNN>-<sha256[:12]>/REPORT.md`.
 
@@ -120,10 +122,8 @@ When the agent wants to extract a hidden payload, Claude Code asks for your appr
 
 ## Other ways to run it
 
-- **Live terminal UI**: watch the pipeline, the current tool and the findings as they come
-  in, and browse past cases. See [`tui/README.md`](tui/README.md).
-- **OpenCode**: the same tools and methodology under OpenCode. See
-  [`adapters/opencode/README.md`](adapters/opencode/README.md).
+- **Live terminal UI** (Claude Code only): watch the pipeline, the current tool and the
+  findings as they come in, and browse past cases. See [`tui/README.md`](tui/README.md).
 
 ## Status and scope
 

@@ -5,7 +5,8 @@ run is in, what the agent is doing right now, what it already finished, and the 
 far. It also lists past cases and renders their reports.
 
 It drives the same plugin, MCP server and permission lists as `claude --plugin-dir
-./adapters/claude-code`, so a TUI run and a CLI run are the same analysis.
+./adapters/claude-code`, so a TUI run and a CLI run are the same analysis. It is built on the
+Claude Agent SDK, so it works with the Claude Code adapter only, not OpenCode.
 
 ## Requirements
 

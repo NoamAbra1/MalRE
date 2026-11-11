@@ -30,6 +30,11 @@ plain `ssh` works. Verify: `grep <VM-IP> ~/.ssh/known_hosts` prints a line. On D
 address must be updated in both places.
 
 ## 3. Point the agent at your LOCAL LLM (keeps malware data off the cloud)
+
+This section is for Claude Code. Using OpenCode instead? It talks to a local model directly,
+with no proxy: follow [`adapters/opencode/README.md`](../adapters/opencode/README.md) and skip
+sections 3 and 4.
+
 Malware-derived text (strings, decompiled code) must not go to a cloud provider.
 Run a local proxy that exposes an Anthropic-compatible endpoint backed by your
 LLM server, then point Claude Code at it:

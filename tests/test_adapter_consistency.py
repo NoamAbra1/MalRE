@@ -131,6 +131,12 @@ def test_opencode_config_is_valid_and_names_the_server():
     assert server["command"][0] == "uv"
 
 
+def test_opencode_waits_for_a_long_tool_call():
+    # OpenCode 1.x cuts an MCP call off at 60 s unless "timeout" is set; Ghidra runs take minutes.
+    server = json.loads((OC / "opencode.json").read_text(encoding="utf-8"))["mcp"]["malware_analyzer"]
+    assert server.get("timeout", 0) >= 3_600_000
+
+
 @pytest.mark.parametrize(
     "md",
     sorted((OC / "agents").glob("*.md")) + sorted((OC / "commands").glob("*.md")),
