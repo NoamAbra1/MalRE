@@ -1,0 +1,8 @@
+# Normalize line endings; this repo is developed on Windows but runs tools on
+# a Linux/Windows VM over SSH, so keep scripts LF to avoid shell breakage.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary

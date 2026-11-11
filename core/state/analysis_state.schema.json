@@ -1,0 +1,992 @@
+{
+  "$defs": {
+    "AnomalousSection": {
+      "additionalProperties": false,
+      "properties": {
+        "entropy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entropy"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "title": "AnomalousSection",
+      "type": "object"
+    },
+    "AttackMapping": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "default": "",
+          "title": "Artifact",
+          "type": "string"
+        },
+        "tactic": {
+          "default": "",
+          "title": "Tactic",
+          "type": "string"
+        },
+        "technique_id": {
+          "default": "",
+          "title": "Technique Id",
+          "type": "string"
+        },
+        "technique_name": {
+          "default": "",
+          "title": "Technique Name",
+          "type": "string"
+        }
+      },
+      "title": "AttackMapping",
+      "type": "object"
+    },
+    "CapaMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "addresses": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Addresses",
+          "type": "array"
+        },
+        "namespace": {
+          "default": "",
+          "title": "Namespace",
+          "type": "string"
+        },
+        "rule": {
+          "default": "",
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "title": "CapaMatch",
+      "type": "object"
+    },
+    "ChildLink": {
+      "additionalProperties": false,
+      "properties": {
+        "case": {
+          "title": "Case",
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "pe",
+            "sc32",
+            "sc64"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "decode",
+            "upx"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChildSource"
+        }
+      },
+      "required": [
+        "sha256",
+        "case",
+        "format",
+        "method"
+      ],
+      "title": "ChildLink",
+      "type": "object"
+    },
+    "ChildSource": {
+      "additionalProperties": false,
+      "properties": {
+        "length": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset"
+        },
+        "transforms": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Transforms",
+          "type": "array"
+        },
+        "va": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Va"
+        }
+      },
+      "title": "ChildSource",
+      "type": "object"
+    },
+    "CodeAnalysis": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "additionalProperties": true,
+          "title": "Coverage",
+          "type": "object"
+        },
+        "decompiled_pseudo_code_snippets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Decompiled Pseudo Code Snippets",
+          "type": "array"
+        },
+        "entry_point_analysis": {
+          "default": "",
+          "title": "Entry Point Analysis",
+          "type": "string"
+        },
+        "key_functions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Key Functions",
+          "type": "array"
+        },
+        "obfuscation_routines_identified": {
+          "default": false,
+          "title": "Obfuscation Routines Identified",
+          "type": "boolean"
+        },
+        "skipped_functions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Skipped Functions",
+          "type": "array"
+        },
+        "traced_functions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Traced Functions",
+          "type": "array"
+        }
+      },
+      "title": "CodeAnalysis",
+      "type": "object"
+    },
+    "ExtractedStrings": {
+      "additionalProperties": false,
+      "properties": {
+        "base64_blobs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Base64 Blobs",
+          "type": "array"
+        },
+        "commands": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Commands",
+          "type": "array"
+        },
+        "deobfuscated_only": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Deobfuscated Only",
+          "type": "array"
+        },
+        "domains": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Domains",
+          "type": "array"
+        },
+        "emails": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Emails",
+          "type": "array"
+        },
+        "file_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "File Paths",
+          "type": "array"
+        },
+        "ips": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Ips",
+          "type": "array"
+        },
+        "mutexes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mutexes",
+          "type": "array"
+        },
+        "named_pipes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Named Pipes",
+          "type": "array"
+        },
+        "pdb_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Pdb Paths",
+          "type": "array"
+        },
+        "registry_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Registry Paths",
+          "type": "array"
+        },
+        "urls": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Urls",
+          "type": "array"
+        },
+        "user_agents": {
+          "items": {
+            "type": "string"
+          },
+          "title": "User Agents",
+          "type": "array"
+        }
+      },
+      "title": "ExtractedStrings",
+      "type": "object"
+    },
+    "Hashes": {
+      "additionalProperties": false,
+      "properties": {
+        "imphash": {
+          "default": "",
+          "title": "Imphash",
+          "type": "string"
+        },
+        "md5": {
+          "default": "",
+          "title": "Md5",
+          "type": "string"
+        },
+        "sha1": {
+          "default": "",
+          "title": "Sha1",
+          "type": "string"
+        },
+        "sha256": {
+          "default": "",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "ssdeep": {
+          "default": "",
+          "title": "Ssdeep",
+          "type": "string"
+        }
+      },
+      "title": "Hashes",
+      "type": "object"
+    },
+    "Hypothesis": {
+      "additionalProperties": false,
+      "properties": {
+        "alternatives": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Alternatives",
+          "type": "array"
+        },
+        "blocked_by": {
+          "default": "",
+          "enum": [
+            "",
+            "dynamic",
+            "key",
+            "budget",
+            "tooling"
+          ],
+          "title": "Blocked By",
+          "type": "string"
+        },
+        "confidence": {
+          "default": "",
+          "title": "Confidence",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "resolution": {
+          "default": "",
+          "title": "Resolution",
+          "type": "string"
+        },
+        "status": {
+          "default": "open",
+          "enum": [
+            "open",
+            "confirmed",
+            "refuted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "title": "Title",
+          "type": "string"
+        },
+        "verification_tasks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Verification Tasks",
+          "type": "array"
+        }
+      },
+      "title": "Hypothesis",
+      "type": "object"
+    },
+    "Indicators": {
+      "additionalProperties": false,
+      "properties": {
+        "anomalous_sections": {
+          "items": {
+            "$ref": "#/$defs/AnomalousSection"
+          },
+          "title": "Anomalous Sections",
+          "type": "array"
+        },
+        "blacklisted_imports": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Blacklisted Imports",
+          "type": "array"
+        },
+        "capa_capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Capa Capabilities",
+          "type": "array"
+        },
+        "capa_matches": {
+          "items": {
+            "$ref": "#/$defs/CapaMatch"
+          },
+          "title": "Capa Matches",
+          "type": "array"
+        },
+        "capabilities": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Capabilities",
+          "type": "object"
+        },
+        "exports": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Exports",
+          "type": "array"
+        },
+        "extracted_strings": {
+          "$ref": "#/$defs/ExtractedStrings"
+        },
+        "imports_by_dll": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Imports By Dll",
+          "type": "object"
+        },
+        "mbc_mappings": {
+          "items": {
+            "$ref": "#/$defs/MbcMapping"
+          },
+          "title": "Mbc Mappings",
+          "type": "array"
+        },
+        "mitre_attack_mappings": {
+          "items": {
+            "$ref": "#/$defs/AttackMapping"
+          },
+          "title": "Mitre Attack Mappings",
+          "type": "array"
+        },
+        "overlay": {
+          "additionalProperties": true,
+          "title": "Overlay",
+          "type": "object"
+        },
+        "resource_entries": {
+          "items": {
+            "$ref": "#/$defs/ResourceEntry"
+          },
+          "title": "Resource Entries",
+          "type": "array"
+        },
+        "resources": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Resources",
+          "type": "array"
+        },
+        "suspicious_apis": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Suspicious Apis",
+          "type": "array"
+        },
+        "tls_callbacks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tls Callbacks",
+          "type": "array"
+        },
+        "yara_matches": {
+          "items": {
+            "$ref": "#/$defs/YaraMatch"
+          },
+          "title": "Yara Matches",
+          "type": "array"
+        }
+      },
+      "title": "Indicators",
+      "type": "object"
+    },
+    "Lineage": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/ChildLink"
+          },
+          "title": "Children",
+          "type": "array"
+        },
+        "entry": {
+          "default": 0,
+          "title": "Entry",
+          "type": "integer"
+        },
+        "format": {
+          "default": "pe",
+          "enum": [
+            "pe",
+            "sc32",
+            "sc64"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParentLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Lineage",
+      "type": "object"
+    },
+    "MbcMapping": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "default": "",
+          "title": "Artifact",
+          "type": "string"
+        },
+        "behavior": {
+          "default": "",
+          "title": "Behavior",
+          "type": "string"
+        },
+        "id": {
+          "default": "",
+          "title": "Id",
+          "type": "string"
+        },
+        "objective": {
+          "default": "",
+          "title": "Objective",
+          "type": "string"
+        }
+      },
+      "title": "MbcMapping",
+      "type": "object"
+    },
+    "ParentLink": {
+      "additionalProperties": false,
+      "properties": {
+        "case": {
+          "title": "Case",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "decode",
+            "upx"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChildSource"
+        }
+      },
+      "required": [
+        "sha256",
+        "case",
+        "method"
+      ],
+      "title": "ParentLink",
+      "type": "object"
+    },
+    "ResourceEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "entropy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entropy"
+        },
+        "lang": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lang"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset"
+        },
+        "out_of_bounds": {
+          "default": false,
+          "title": "Out Of Bounds",
+          "type": "boolean"
+        },
+        "sha256": {
+          "default": "",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size": {
+          "default": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "type": {
+          "default": "",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "ResourceEntry",
+      "type": "object"
+    },
+    "SampleMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture": {
+          "default": "",
+          "title": "Architecture",
+          "type": "string"
+        },
+        "compile_timestamp": {
+          "default": "",
+          "title": "Compile Timestamp",
+          "type": "string"
+        },
+        "entry_point_section": {
+          "default": "",
+          "title": "Entry Point Section",
+          "type": "string"
+        },
+        "file_size": {
+          "default": 0,
+          "title": "File Size",
+          "type": "integer"
+        },
+        "file_type": {
+          "default": "",
+          "title": "File Type",
+          "type": "string"
+        },
+        "filename": {
+          "default": "",
+          "title": "Filename",
+          "type": "string"
+        },
+        "has_embedded_signature": {
+          "default": false,
+          "title": "Has Embedded Signature",
+          "type": "boolean"
+        },
+        "hashes": {
+          "$ref": "#/$defs/Hashes"
+        },
+        "image_base": {
+          "default": 0,
+          "title": "Image Base",
+          "type": "integer"
+        },
+        "is_dotnet": {
+          "default": false,
+          "title": "Is Dotnet",
+          "type": "boolean"
+        },
+        "pdb_path": {
+          "default": "",
+          "title": "Pdb Path",
+          "type": "string"
+        },
+        "rich_header_checksum": {
+          "default": "",
+          "title": "Rich Header Checksum",
+          "type": "string"
+        },
+        "version_info": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Version Info",
+          "type": "object"
+        }
+      },
+      "title": "SampleMetadata",
+      "type": "object"
+    },
+    "TriageResults": {
+      "additionalProperties": false,
+      "properties": {
+        "compiler": {
+          "default": "",
+          "title": "Compiler",
+          "type": "string"
+        },
+        "detections": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Detections",
+          "type": "array"
+        },
+        "entropy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entropy"
+        },
+        "is_packed": {
+          "default": false,
+          "title": "Is Packed",
+          "type": "boolean"
+        },
+        "is_signed": {
+          "default": false,
+          "title": "Is Signed",
+          "type": "boolean"
+        },
+        "packer_detected": {
+          "default": "",
+          "title": "Packer Detected",
+          "type": "string"
+        },
+        "publisher": {
+          "default": "",
+          "title": "Publisher",
+          "type": "string"
+        },
+        "routing": {
+          "default": "",
+          "title": "Routing",
+          "type": "string"
+        },
+        "signature_status": {
+          "default": "",
+          "title": "Signature Status",
+          "type": "string"
+        },
+        "signing_date": {
+          "default": "",
+          "title": "Signing Date",
+          "type": "string"
+        }
+      },
+      "title": "TriageResults",
+      "type": "object"
+    },
+    "Verdict": {
+      "additionalProperties": false,
+      "properties": {
+        "anchors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Anchors",
+          "type": "array"
+        },
+        "confidence": {
+          "default": "",
+          "enum": [
+            "",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "enum": [
+            "",
+            "MALICIOUS",
+            "SUSPICIOUS",
+            "BENIGN"
+          ],
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "title": "Verdict",
+      "type": "object"
+    },
+    "YaraMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "offsets": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Offsets",
+          "type": "array"
+        },
+        "rule": {
+          "default": "",
+          "title": "Rule",
+          "type": "string"
+        },
+        "severity": {
+          "default": "",
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "title": "YaraMatch",
+      "type": "object"
+    },
+    "YaraRule": {
+      "additionalProperties": false,
+      "properties": {
+        "compiled": {
+          "default": false,
+          "title": "Compiled",
+          "type": "boolean"
+        },
+        "matched": {
+          "default": false,
+          "title": "Matched",
+          "type": "boolean"
+        },
+        "rule_file": {
+          "default": "",
+          "title": "Rule File",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "title": "YaraRule",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "code_analysis": {
+      "$ref": "#/$defs/CodeAnalysis"
+    },
+    "critical_alerts": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Critical Alerts",
+      "type": "array"
+    },
+    "current_stage": {
+      "default": "INITIALIZATION",
+      "enum": [
+        "INITIALIZATION",
+        "TRIAGE",
+        "INDICATORS",
+        "HYPOTHESES",
+        "CODE_ANALYSIS",
+        "REPORTING",
+        "COMPLETE"
+      ],
+      "title": "Current Stage",
+      "type": "string"
+    },
+    "dynamic_analysis": {
+      "additionalProperties": true,
+      "title": "Dynamic Analysis",
+      "type": "object"
+    },
+    "hypotheses": {
+      "items": {
+        "$ref": "#/$defs/Hypothesis"
+      },
+      "title": "Hypotheses",
+      "type": "array"
+    },
+    "indicators": {
+      "$ref": "#/$defs/Indicators"
+    },
+    "lineage": {
+      "$ref": "#/$defs/Lineage"
+    },
+    "sample_metadata": {
+      "$ref": "#/$defs/SampleMetadata"
+    },
+    "triage_results": {
+      "$ref": "#/$defs/TriageResults"
+    },
+    "verdict": {
+      "$ref": "#/$defs/Verdict"
+    },
+    "yara_rule": {
+      "$ref": "#/$defs/YaraRule"
+    }
+  },
+  "title": "AnalysisState",
+  "type": "object"
+}

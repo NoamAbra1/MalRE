@@ -1,0 +1,963 @@
+import asyncio
+import json
+import shutil
+import subprocess
+
+import pytest
+from claude_agent_sdk import (
+    AssistantMessage,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    ResultMessage,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+from textual.widgets import Collapsible, DataTable, Input, Markdown, Static
+
+from core.runner.state import AnalysisState
+from tui.screens import run as run_module
+from tui.app import AnalyzerApp, CaseScreen, HomeScreen, RunScreen, normalize_hash
+
+pytestmark = pytest.mark.anyio
+
+H = "ab" * 32
+OLD = "011-" + "a" * 12
+NEW = "012-" + "e" * 12
+REPORT = "# Final Report\n\nSomething happened.\n"
+
+
+@pytest.fixture(params=["asyncio"])
+def anyio_backend(request):
+    return request.param
+
+
+def _state(**over) -> str:
+    return AnalysisState.model_validate(over).model_dump_json()
+
+
+@pytest.fixture
+def tmp_cases(tmp_path):
+    root = tmp_path / "cases"
+    for name, over in {
+        OLD: {"current_stage": "TRIAGE"},
+        NEW: {
+            "current_stage": "COMPLETE",
+            "verdict": {"label": "MALICIOUS", "confidence": "high",
+                        "anchors": ["injects into svchost", "decodes C2 config"]},
+            "indicators": {"extracted_strings": {"urls": ["http://c2.example/x"]}},
+        },
+    }.items():
+        (root / name / "tool-logs").mkdir(parents=True)
+        (root / name / "CURRENT_STATE.json").write_text(_state(**over), encoding="utf-8")
+    (root / NEW / "REPORT.md").write_text(REPORT, encoding="utf-8")
+    return root
+
+
+class FakeSession:
+    def __init__(self, sha256, model, bridge, on_update, script=None):
+        self.sha256, self.model, self.bridge, self.on_update = sha256, model, bridge, on_update
+        self.script = script
+        self.calls = []
+        self.result = None
+        self.send_error = None
+        self.broken = None
+
+    async def run(self):
+        if self.script:
+            await self.script(self)
+
+    def feed(self, *msgs):
+        for msg in msgs:
+            self.model.feed(msg)
+            self.on_update()
+
+    async def send(self, text):
+        if self.send_error:
+            raise self.send_error
+        self.calls.append(("send", text))
+        self.model.steer(text)
+        self.on_update()
+
+    async def stop(self):
+        self.calls.append("stop")
+        if self.broken == "stop":
+            raise RuntimeError("CLI gone")
+        self.model.mark_stopped()
+        self.on_update()
+
+    async def close(self):
+        self.calls.append("close")
+        if self.broken == "close":
+            raise RuntimeError("CLI gone")
+        if self.broken == "hang":
+            await asyncio.Event().wait()
+
+
+def _app(root, script=None, sessions=None):
+    def factory(sha256, model, bridge, on_update):
+        session = FakeSession(sha256, model, bridge, on_update, script)
+        if sessions is not None:
+            sessions.append(session)
+        return session
+
+    return AnalyzerApp(cases_root=root, session_factory=factory)
+
+
+def _record_notify(monkeypatch):
+    notes = []
+    monkeypatch.setattr(AnalyzerApp, "notify", lambda self, message, **k: notes.append((message, k)))
+    return notes
+
+
+def _text(widget: Static) -> str:
+    return str(widget.render())
+
+
+@pytest.mark.parametrize("raw,out", [
+    (" " + H.upper() + "\n", H), (H, H), ("abc", None), (H + "0", None), ("g" * 64, None), ("", None),
+])
+def test_normalize_hash(raw, out):
+    assert normalize_hash(raw) == out
+
+
+async def test_case_list_shows_newest_first_with_verdict(tmp_cases):
+    async with _app(tmp_cases).run_test() as pilot:
+        table = pilot.app.screen.query_one("#cases", DataTable)
+        assert table.row_count == 2
+        first = [str(c) for c in table.get_row_at(0)]
+        assert first[0] == NEW and "MALICIOUS" in first and "high" in first and "COMPLETE" in first
+
+
+@pytest.mark.parametrize("evil", ["[red]x[/red]\x1b]0;PWNED\x07", "[link=http://evil.example]y[/link]"])
+async def test_case_list_shows_state_text_literally_without_control_characters(tmp_cases, evil):
+    lineage = {"parent": {"case": evil, "sha256": "a" * 64, "method": "decode"}}
+    (tmp_cases / NEW / "CURRENT_STATE.json").write_text(_state(lineage=lineage), encoding="utf-8")
+    async with _app(tmp_cases).run_test(size=(200, 30)) as pilot:
+        table = pilot.app.screen.query_one("#cases", DataTable)
+        await pilot.pause()
+        assert all("\x1b" not in str(c) and "\x07" not in str(c) for c in table.get_row_at(0))
+        assert any(evil.split("]")[0] + "]" in line for line in _visual_lines(table))
+
+
+async def test_home_shows_empty_state_without_cases(tmp_path):
+    async with _app(tmp_path / "none").run_test() as pilot:
+        assert not pilot.app.screen.query_one("#cases", DataTable).display
+        assert pilot.app.screen.query_one("#empty").display
+
+
+async def test_hash_input_counts_hex_characters(tmp_cases):
+    async with _app(tmp_cases).run_test() as pilot:
+        pilot.app.screen.query_one("#hash", Input).value = "ab" * 10
+        await pilot.pause()
+        assert _text(pilot.app.screen.query_one("#hash-error", Static)) == "20/64 hex characters"
+
+
+async def test_invalid_hash_shows_inline_error_and_stays_home(tmp_cases):
+    async with _app(tmp_cases).run_test() as pilot:
+        pilot.app.screen.query_one("#hash", Input).focus()
+        await pilot.press(*"abc", "enter")
+        assert isinstance(pilot.app.screen, HomeScreen)
+        assert _text(pilot.app.screen.query_one("#hash-error", Static)).strip() != ""
+
+
+async def test_valid_hash_opens_run_screen(tmp_cases):
+    async with _app(tmp_cases).run_test() as pilot:
+        pilot.app.screen.query_one("#hash", Input).value = " " + H.upper() + " "
+        pilot.app.screen.query_one("#hash", Input).focus()
+        await pilot.press("enter")
+        assert isinstance(pilot.app.screen, RunScreen) and pilot.app.screen.sha256 == H
+
+
+async def _open_case(pilot, row):
+    table = pilot.app.screen.query_one("#cases", DataTable)
+    table.focus()
+    table.move_cursor(row=row)
+    await pilot.press("enter")
+    await pilot.pause()
+    assert isinstance(pilot.app.screen, CaseScreen)
+    return pilot.app.screen
+
+
+async def test_case_screen_renders_report_markdown(tmp_cases):
+    async with _app(tmp_cases).run_test() as pilot:
+        screen = await _open_case(pilot, 0)
+        assert "# Final Report" in screen.query_one(Markdown).source
+        body = _text(screen.query_one("#verdict", Static))
+        assert "MALICIOUS" in body and "high" in body and "injects into svchost" in body
+        assert "http://c2.example/x" in body
+
+
+async def test_case_without_report_says_so(tmp_cases):
+    async with _app(tmp_cases).run_test() as pilot:
+        screen = await _open_case(pilot, 1)
+        assert not screen.query(Markdown)
+        assert "No REPORT.md in this case" in _text(screen.query_one("#no-report", Static))
+
+
+async def test_escape_returns_to_home(tmp_cases):
+    async with _app(tmp_cases).run_test() as pilot:
+        await _open_case(pilot, 0)
+        await pilot.press("escape")
+        assert isinstance(pilot.app.screen, HomeScreen)
+
+
+async def test_open_in_zed_calls_zed_with_report_path(tmp_cases, monkeypatch):
+    calls = []
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **k: calls.append(argv))
+    async with _app(tmp_cases).run_test() as pilot:
+        await _open_case(pilot, 0)
+        await pilot.press("o")
+        assert calls == [["zed", str(tmp_cases / NEW / "REPORT.md")]]
+
+
+async def test_missing_zed_notifies_not_crashes(tmp_cases, monkeypatch):
+    notes = _record_notify(monkeypatch)
+    def boom(*a, **k):
+        raise FileNotFoundError("zed")
+
+    monkeypatch.setattr(subprocess, "Popen", boom)
+    async with _app(tmp_cases).run_test() as pilot:
+        await _open_case(pilot, 0)
+        await pilot.press("o")
+        assert [m for m, _ in notes] == ["zed not found"]
+        assert isinstance(pilot.app.screen, CaseScreen)
+
+
+async def test_empty_cases_dir_shows_empty_table(tmp_path):
+    async with _app(tmp_path / "cases").run_test() as pilot:
+        assert pilot.app.screen.query_one("#cases", DataTable).row_count == 0
+
+
+async def test_clicking_a_report_link_never_opens_the_browser(tmp_cases, monkeypatch):
+    (tmp_cases / NEW / "REPORT.md").write_text("[x](http://evil.example)\n", encoding="utf-8")
+    opened = []
+    monkeypatch.setattr(AnalyzerApp, "open_url", lambda self, url, **k: opened.append(url))
+    async with _app(tmp_cases).run_test() as pilot:
+        screen = await _open_case(pilot, 0)
+        md = screen.query_one(Markdown)
+        md.post_message(Markdown.LinkClicked(md, "http://evil.example"))
+        await pilot.pause()
+        assert opened == []
+
+
+async def test_case_vanishing_before_selection_notifies_not_crashes(tmp_cases, monkeypatch):
+    notes = _record_notify(monkeypatch)
+    async with _app(tmp_cases).run_test() as pilot:
+        shutil.rmtree(tmp_cases / NEW)
+        table = pilot.app.screen.query_one("#cases", DataTable)
+        table.focus()
+        table.move_cursor(row=0)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, HomeScreen)
+        assert len(notes) == 1 and notes[0][1].get("severity") == "error"
+
+
+MCP = "mcp__plugin_static-malware-analyzer_static-malware-analyzer__"
+PERMISSION = run_module.ALLOW
+
+
+def _tool(uid, tool, content="ok", is_error=None, sha=H, **args):
+    return (AssistantMessage([ToolUseBlock(uid, MCP + tool, {"sha256": sha, **args})], "m"),
+            UserMessage([ToolResultBlock(uid, content, is_error)]))
+
+
+def _done():
+    return ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                         num_turns=1, session_id="s")
+
+
+def _state_msg(uid="st"):
+    state = AnalysisState.model_validate({"verdict": {
+        "label": "MALICIOUS", "confidence": "high", "anchors": ["injects into svchost", "C2 config"],
+    }}).model_dump()
+    return _tool(uid, "read_state", json.dumps(state))
+
+
+def _init_case(name):
+    return _tool("0", "init_case", json.dumps({"case_root": f"C:\\cases\\{name}"}))
+
+
+def _start(tmp_cases, script=None):
+    sessions = []
+    app = _app(tmp_cases, script, sessions)
+    return app, sessions
+
+
+async def _until(pilot, cond, timeout=5.0):
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not cond():
+        assert asyncio.get_running_loop().time() < deadline, "condition not met in time"
+        await pilot.pause(0.02)
+
+
+def _top(screen):
+    top = screen.query("#top")
+    return _text(top.first(Static)) if top else ""
+
+
+def _say(screen):
+    return screen.query_one("#say", Input)
+
+
+async def _open_run(pilot, ready=lambda screen: True):
+    pilot.app.push_screen(RunScreen(H))
+    await _until(pilot, lambda: isinstance(pilot.app.screen, RunScreen))
+    screen = pilot.app.screen
+    await _until(pilot, lambda: _top(screen) and not screen._dirty and ready(screen))
+    return screen
+
+
+def _feed_lines(screen):
+    return [str(w.title) if isinstance(w, Collapsible) else _text(w)
+            for w in screen.query_one("#feed").children if not w.has_class("phase-rule")]
+
+
+def _scripted(*msgs):
+    async def script(s):
+        s.feed(*msgs)
+    return script
+
+
+def _ask_permission():
+    async def script(s):
+        s.result = await s.bridge.can_use_tool(MCP + "extract_child", {"sha256": H}, None)
+    return script
+
+
+def _prompt_then(*msgs):
+    async def script(s):
+        await _ask_permission()(s)
+        s.feed(*msgs)
+    return script
+
+
+async def test_pipeline_marks_running_and_done_steps(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "init_case"), *_tool("2", "triage")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.steps["triage"].status == "running")
+        body = _text(screen.query_one("#pipeline", Static))
+        assert "✓ init" in body and "● triage" in body and "○ report" in body
+
+
+async def test_tab_5_shows_only_report_phase_events(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(
+        *_tool("1", "triage"), *_tool("2", "write_report", "[/x] report written"), _done()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.status == "idle")
+        await pilot.press("5")
+        await _until(pilot, lambda: screen.query(Collapsible))
+        lines = _feed_lines(screen)
+        assert all("triage" not in line for line in lines)
+        assert any("write_report" in line for line in lines)
+        assert any("[/x] report written" in line for line in lines)
+
+
+async def test_phase_tab_header_shows_start_duration_and_tool_calls(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "init_case"), *_tool("2", "triage"),
+                                         *_tool("3", "triage")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.steps["triage"].status == "running")
+        head = screen.query_one("#phase-head", Static)
+        assert not head.display
+        await pilot.press("1")
+        await _until(pilot, lambda: head.display and "tool calls" in _text(head))
+        assert _text(head) == "triage · started 0:00 · took 0:00 · 3 tool calls"
+
+
+async def test_tab_0_shows_one_line_per_event(tmp_cases):
+    app, sessions = _start(tmp_cases, _scripted(
+        AssistantMessage([TextBlock("looking\nclosely")], "m"), *_tool("1", "triage")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 3)
+        assert len(sessions[0].model.events) == 3
+        assert all("\n" not in line for line in _feed_lines(screen))
+
+
+async def test_feed_marks_each_phase_start_with_a_divider_in_all_tab_only(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"), *_tool("2", "extract_strings"),
+                                         *_tool("3", "pe_info")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 6)
+        rules = screen.query_one("#feed").query(".phase-rule")
+        assert [_text(r).split()[0] for r in rules] == ["triage", "indicators"]
+        await pilot.press("2")
+        await _until(pilot, lambda: len(_feed_lines(screen)) == 4)
+        assert not screen.query_one("#feed").query(".phase-rule")
+
+
+@pytest.mark.parametrize("args,shows_json", [({}, False), ({"note": "z" * 200}, True)])
+async def test_phase_tab_shows_tool_args_json_only_when_line_was_cut(tmp_cases, args, shows_json):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", **args)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 2)
+        await pilot.press("1")
+        await _until(pilot, lambda: screen.query(Collapsible))
+        tool_line = next(line for line in _feed_lines(screen) if "triage sha256=" in line)
+        assert ('"sha256"' in tool_line) == shows_json
+
+
+async def test_finished_run_says_done_and_points_to_report(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(_done()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.status == "idle")
+        assert "DONE" in _top(screen) and "now:" not in _top(screen)
+        assert _say(screen).placeholder == run_module.FINISHED.format("done")
+
+
+async def test_feed_marks_failed_result_with_cross(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "pe_info", "boom", is_error=True)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 2)
+        assert _feed_lines(screen)[1].strip().endswith("✗ boom")
+
+
+async def test_feed_shows_time_only_on_calls_when_it_changes(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"), *_tool("2", "triage")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 4)
+        assert [line.lstrip().startswith("0:00") for line in _feed_lines(screen)] == [
+            True, False, False, False]
+
+
+@pytest.mark.parametrize("width,names", [(80, False), (160, True)])
+async def test_narrow_tabs_drop_names_except_the_selected_one(tmp_cases, width, names):
+    app, _ = _start(tmp_cases)
+    async with app.run_test(size=(width, 30)) as pilot:
+        screen = await _open_run(pilot)
+        await _until(pilot, lambda: ("decompile" in _text(screen.query_one("#tabs"))) is names)
+        assert "all" in _text(screen.query_one("#tabs"))
+
+
+@pytest.mark.parametrize("label,cls", [("MALICIOUS", "-malicious"), ("evil class", None)])
+async def test_findings_border_follows_known_verdicts_only(tmp_cases, label, cls):
+    state = json.dumps({"verdict": {"label": label}})
+    app, _ = _start(tmp_cases, _scripted(*_tool("st", "update_state", state)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.state)
+        assert set(screen.query_one("#findings").classes) == ({cls} if cls else set())
+
+
+async def test_top_bar_shows_case_number_and_sha12(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_init_case(NEW), *_tool("1", "triage")[:1]))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: "case" in _top(s))
+        assert _top(screen).startswith(f"case 012 · {H[:12]} ·  RUNNING  · step 2/7 · now: triage 0:0")
+
+
+@pytest.mark.parametrize("answer,kind", [("y", PermissionResultAllow), ("YES", PermissionResultAllow),
+                                         ("n", PermissionResultDeny), ("No", PermissionResultDeny)])
+async def test_permission_prompt_answers_on_enter(tmp_cases, answer, kind):
+    app, sessions = _start(tmp_cases, _ask_permission())
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _say(s).placeholder == PERMISSION)
+        assert _say(screen).has_focus
+        await pilot.press(*answer)
+        assert sessions[0].result is None and _say(screen).value == answer
+        await pilot.press("enter")
+        await _until(pilot, lambda: sessions[0].result is not None)
+        assert isinstance(sessions[0].result, kind) and sessions[0].calls == []
+
+
+@pytest.mark.parametrize("typed", ["yara", "x", "nope", "y y"])
+async def test_other_input_keeps_permission_prompt_and_hints(tmp_cases, monkeypatch, typed):
+    notes = _record_notify(monkeypatch)
+    app, sessions = _start(tmp_cases, _ask_permission())
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _say(s).placeholder == PERMISSION)
+        await pilot.press(*typed, "enter")
+        await _until(pilot, lambda: run_module.PERMISSION_HINT in [m for m, _ in notes])
+        assert sessions[0].result is None and screen.bridge.pending is not None
+        assert _say(screen).value == "" and _say(screen).placeholder == PERMISSION
+        await pilot.press("y", "enter")
+        await _until(pilot, lambda: sessions[0].result is not None)
+        assert isinstance(sessions[0].result, PermissionResultAllow)
+
+
+async def test_permission_prompt_shows_full_input_in_banner(tmp_cases, monkeypatch):
+    notes = _record_notify(monkeypatch)
+    tool_input = {"sha256": H, "format": "pe", "length": 4096,
+                  "transforms": [{"xor": "aa" * 200}], "note": "x\x1b]0;PWNED\x07"}
+
+    async def script(s):
+        s.result = await s.bridge.can_use_tool(MCP + "extract_child", tool_input, None)
+
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.bridge.pending is not None)
+        banner = screen.query_one("#prompt", Static)
+        body = _text(banner)
+        assert banner.display and str(banner.border_title) == "Permission needed"
+        assert body.startswith("extract_child\n") and '"length": 4096' in body
+        assert "aa" * 200 in body and "\x1b" not in body and "\x07" not in body
+        assert _say(screen).placeholder == run_module.ALLOW and notes == []
+
+
+async def test_feed_stays_at_bottom_when_prompt_banner_opens(tmp_cases):
+    gate = asyncio.Event()
+
+    async def script(s):
+        s.feed(*[AssistantMessage([TextBlock(f"event {i}")], "m") for i in range(100)])
+        await gate.wait()
+        await _ask_permission()(s)
+
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 100)
+        feed = screen.query_one("#feed")
+        await _until(pilot, lambda: feed.scroll_y == feed.max_scroll_y > 0)
+        gate.set()
+        await _until(pilot, lambda: screen.query_one("#prompt").display)
+        await _until(pilot, lambda: feed.scroll_y == feed.max_scroll_y)
+
+
+async def test_tab_keys_work_while_permission_prompt_pending(tmp_cases):
+    app, sessions = _start(tmp_cases, _ask_permission())
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _say(s).placeholder == PERMISSION)
+        await pilot.press("3")
+        assert screen.tab == "decompile" and _say(screen).value == ""
+        await pilot.press("0")
+        assert screen.tab == "all" and screen.bridge.pending is not None
+
+
+async def test_prompt_stashes_draft_and_restores_it_after_answer(tmp_cases):
+    gate = asyncio.Event()
+
+    async def script(s):
+        await gate.wait()
+        await _ask_permission()(s)
+
+    app, sessions = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        await pilot.press(*"abc")
+        gate.set()
+        await _until(pilot, lambda: "WAITING" in _top(screen))
+        say = _say(screen)
+        assert say.value == "" and say.placeholder == PERMISSION and say.has_class("pending")
+        await pilot.press("y", "enter")
+        await _until(pilot, lambda: sessions[0].result is not None)
+        assert isinstance(sessions[0].result, PermissionResultAllow)
+        assert say.value == "abc" and not say.has_class("pending")
+        assert not screen.query_one("#prompt").display
+
+
+async def test_question_prompt_number_answers(tmp_cases):
+    question = {"question": "Which path?", "options": [{"label": "alpha"}, {"label": "beta"}]}
+
+    async def script(s):
+        s.result = await s.bridge.can_use_tool("AskUserQuestion", {"questions": [question]}, None)
+
+    app, sessions = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: "Which path?" in _text(s.query_one("#prompt")))
+        assert _text(screen.query_one("#prompt")).splitlines() == ["Which path?", "  1) alpha",
+                                                                  "  2) beta"]
+        assert _say(screen).placeholder == run_module.ANSWER
+        await pilot.press("2", "enter")
+        await _until(pilot, lambda: sessions[0].result is not None)
+        assert sessions[0].result.updated_input["answers"] == {"Which path?": "beta"}
+        assert screen.tab == "all"
+
+
+@pytest.mark.parametrize("questions", [["not a dict"], [{"question": "Q", "options": ["x", 3]}],
+                                       [{"question": "Q", "options": "x"}]])
+async def test_malformed_question_still_shows_a_prompt(tmp_cases, questions):
+    async def script(s):
+        s.result = await s.bridge.can_use_tool("AskUserQuestion", {"questions": questions}, None)
+
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.bridge.pending is not None)
+        assert _say(screen).placeholder == run_module.ANSWER
+        assert screen.query_one("#prompt").display and _text(screen.query_one("#prompt")).strip()
+        assert "WAITING FOR YOU" in _top(screen)
+
+
+@pytest.mark.parametrize("message", ["query 1 host", "hello", "run again", "quit now"])
+async def test_typing_sends_steering_message_without_focusing(tmp_cases, message):
+    app, sessions = _start(tmp_cases)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        await pilot.press(*message, "enter")
+        await _until(pilot, lambda: sessions[0].calls)
+        assert sessions[0].calls == [("send", message)]
+        assert pilot.app.screen is screen and screen.tab == "all" and pilot.app.return_code is None
+        assert _say(screen).value == ""
+
+
+async def test_focus_returns_to_say_after_moving_away(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        screen.query_one("#feed").focus()
+        await _until(pilot, lambda: _say(screen).has_focus)
+
+
+@pytest.mark.parametrize("error", [RuntimeError("session not running"), ConnectionError("pipe")])
+async def test_send_failure_notifies(tmp_cases, monkeypatch, error):
+    notes = _record_notify(monkeypatch)
+    app, sessions = _start(tmp_cases)
+    async with app.run_test() as pilot:
+        await _open_run(pilot)
+        sessions[0].send_error = error
+        await pilot.press("x", "enter")
+        await _until(pilot, lambda: notes)
+        assert [(m, k["severity"], k["markup"]) for m, k in notes] == [
+            (f"send failed: {error}", "error", False)]
+
+
+async def test_escape_stops_session(tmp_cases):
+    app, sessions = _start(tmp_cases)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        await pilot.press("escape")
+        await _until(pilot, lambda: "STOPPED" in _top(screen))
+        assert sessions[0].calls == ["stop"] and pilot.app.screen is screen
+
+
+def _record_exit(monkeypatch, order):
+    monkeypatch.setattr(AnalyzerApp, "exit", lambda self, *a, **k: order.append("exit"))
+
+
+@pytest.mark.parametrize("key", ["ctrl+q", "ctrl+c"])
+async def test_quit_mid_run_stops_session_before_exit(tmp_cases, monkeypatch, key):
+    order = []
+    _record_exit(monkeypatch, order)
+    app, sessions = _start(tmp_cases, _scripted(*_tool("1", "triage")[:1]))
+    async with app.run_test() as pilot:
+        await _open_run(pilot)
+        sessions[0].calls = order
+        await pilot.press(key)
+        await _until(pilot, lambda: "exit" in order)
+        assert order == ["close", "exit"]
+
+
+@pytest.mark.parametrize("broken,message", [("close", "close failed: CLI gone"),
+                                            ("hang", "close failed: timed out")])
+async def test_quit_exits_cleanly_when_close_fails_or_hangs(tmp_cases, monkeypatch, broken,
+                                                            message):
+    monkeypatch.setattr(run_module, "CLOSE_TIMEOUT", 0.1)
+    notes = _record_notify(monkeypatch)
+    order = []
+    _record_exit(monkeypatch, order)
+    app, sessions = _start(tmp_cases, _scripted(*_tool("1", "triage")[:1]))
+    async with app.run_test() as pilot:
+        await _open_run(pilot)
+        sessions[0].broken = broken
+        await pilot.press("ctrl+q")
+        await _until(pilot, lambda: order)
+        assert order == ["exit"] and [m for m, _ in notes] == [message]
+
+
+async def test_error_status_shows_message(tmp_cases):
+    async def script(s):
+        s.model.fail("MCP server is failed; check the VM connection")
+        s.on_update()
+
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.status == "error")
+        body = _text(screen.query_one("#findings", Static))
+        assert "MCP server is failed; check the VM connection" in body
+
+
+async def test_findings_show_verdict_at_idle(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_state_msg(), _done()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.status == "idle")
+        body = _text(screen.query_one("#findings", Static))
+        for needle in ("MALICIOUS", "high", "injects into svchost", "C2 config"):
+            assert needle in body
+
+
+async def test_digit_switches_tab_only_while_say_is_empty(tmp_cases):
+    app, _ = _start(tmp_cases)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        await pilot.press("a", "1")
+        assert _say(screen).value == "a1" and screen.tab == "all"
+        _say(screen).value = ""
+        await pilot.press("3")
+        assert _say(screen).value == "" and screen.tab == "decompile"
+
+
+async def test_footer_shows_new_keys_after_run(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(_done()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.status == "idle")
+        shown = {k: b.binding.description for k, b in screen.active_bindings.items()
+                 if b.binding.show}
+        assert {"ctrl+b": "Home", "ctrl+r": "Report", "ctrl+q": "Quit"}.items() <= shown.items()
+        assert "escape" not in shown
+
+
+@pytest.mark.parametrize("finish,goes_home", [(True, True), (False, False)])
+async def test_ctrl_b_returns_home_only_after_run_and_closes_session(tmp_cases, finish, goes_home):
+    msgs = (*_tool("1", "triage"), _done()) if finish else _tool("1", "triage")[:1]
+    app, sessions = _start(tmp_cases, _scripted(*msgs))
+    async with app.run_test() as pilot:
+        await _open_run(pilot, lambda s: s.model.status == ("idle" if finish else "running"))
+        await pilot.press("ctrl+b")
+        if goes_home:
+            await _until(pilot, lambda: isinstance(pilot.app.screen, HomeScreen))
+        assert isinstance(pilot.app.screen, HomeScreen) is goes_home
+        assert ("close" in sessions[0].calls) is goes_home
+
+
+@pytest.mark.parametrize("key", ["ctrl+b", "ctrl+r", "ctrl+q"])
+async def test_keys_work_after_prompt_answered(tmp_cases, monkeypatch, key):
+    order = []
+    _record_exit(monkeypatch, order)
+    app, sessions = _start(tmp_cases, _prompt_then(*_init_case(NEW), _done()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.bridge.pending is not None)
+        await pilot.press("y", "enter")
+        await _until(pilot, lambda: screen.model.status == "idle")
+        assert _say(screen).has_focus
+        await pilot.press(key)
+        expected = {"ctrl+b": lambda: isinstance(pilot.app.screen, HomeScreen),
+                    "ctrl+r": lambda: isinstance(pilot.app.screen, CaseScreen),
+                    "ctrl+q": lambda: order == ["exit"]}[key]
+        await _until(pilot, expected)
+
+
+async def test_ctrl_r_opens_case_screen_for_pulled_case(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_init_case(NEW), _done()))
+    async with app.run_test() as pilot:
+        await _open_run(pilot, lambda s: s.model.status == "idle")
+        await pilot.press("ctrl+r")
+        await _until(pilot, lambda: isinstance(pilot.app.screen, CaseScreen))
+        assert pilot.app.screen.case_dir == (tmp_cases / NEW).resolve()
+
+
+@pytest.mark.parametrize("msgs", [(), _init_case("013-" + "c" * 12)])
+async def test_ctrl_r_without_pulled_case_notifies(tmp_cases, monkeypatch, msgs):
+    notes = _record_notify(monkeypatch)
+    app, _ = _start(tmp_cases, _scripted(*msgs, _done()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.status == "idle")
+        await pilot.press("ctrl+r")
+        await _until(pilot, lambda: notes)
+        assert pilot.app.screen is screen
+        assert len(notes) == 1 and notes[0][1].get("severity") == "error"
+
+
+@pytest.mark.parametrize("key,broken,screen_type", [("escape", "stop", RunScreen),
+                                                     ("ctrl+b", "close", HomeScreen)])
+async def test_failing_stop_or_close_notifies_not_crashes(tmp_cases, monkeypatch, key, broken,
+                                                          screen_type):
+    notes = _record_notify(monkeypatch)
+    app, sessions = _start(tmp_cases, _scripted(_done()) if key == "ctrl+b" else None)
+    async with app.run_test() as pilot:
+        await _open_run(pilot, lambda s: s.model.status == ("idle" if key == "ctrl+b" else "starting"))
+        sessions[0].broken = broken
+        await pilot.press(key)
+        await _until(pilot, lambda: notes and isinstance(pilot.app.screen, screen_type))
+        assert [m for m, _ in notes] == [f"{broken} failed: CLI gone"]
+
+
+def test_elapsed_excludes_idle_gap_before_follow_up():
+    screen = RunScreen(H)
+    t0 = screen._t0
+    screen.model.status = "running"
+    assert screen._elapsed(t0 + 10) == 10
+    screen.model.status = "idle"
+    assert screen._elapsed(t0 + 20) == 20
+    assert screen._elapsed(t0 + 100) == 20
+    screen.model.status = "running"
+    assert screen._elapsed(t0 + 100) == 20
+    assert screen._elapsed(t0 + 105) == 25
+
+
+async def test_event_burst_renders_far_fewer_times_than_events(tmp_cases, monkeypatch):
+    renders = []
+    original = RunScreen._render_dirty
+    monkeypatch.setattr(RunScreen, "_render_dirty",
+                        lambda self, *a, **k: renders.append(1) or original(self, *a, **k))
+
+    async def script(s):
+        for i in range(1000):
+            s.feed(AssistantMessage([TextBlock(f"event {i}")], "m"))
+            await asyncio.sleep(0)
+
+    app, sessions = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: (lines := _feed_lines(s))
+                                 and "event 999" in lines[-1])
+        assert len(sessions[0].model.events) == 1000
+        assert len(_feed_lines(screen)) == 500
+        assert 0 < len(renders) < 20
+
+
+def _visual_lines(widget):
+    return [strip.text.strip("│ ") for strip in widget.render_lines(widget.outer_size.region)]
+
+
+def _rich_state():
+    state = AnalysisState.model_validate({
+        "critical_alerts": ["Injects into lsass via remote thread " + "x" * 60, "Disables Defender"],
+        "indicators": {"extracted_strings": {"urls": ["http://c2.example/gate"], "ips": ["10.1.2.3"],
+                                             "domains": ["evil.top"]}},
+        "hypotheses": [{"title": "Second stage pulled from gate", "status": "open"},
+                       {"title": "Ransomware", "status": "refuted"}],
+    }).model_dump()
+    return _tool("st", "update_state", json.dumps(state))
+
+
+async def test_findings_list_alerts_iocs_and_open_hypotheses_while_running(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_rich_state()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: "Alerts" in _text(s.query_one("#findings")))
+        body = " ".join(_text(screen.query_one("#findings", Static)).split())
+        for needle in ("Verdict: pending", "Alerts (2)", "Disables Defender", "IOCs (3)",
+                       "http://c2.example/gate", "Hypotheses (1 open)",
+                       "Second stage pulled from gate"):
+            assert needle in body
+        assert "Ransomware" not in body
+        lines = _visual_lines(screen.query_one("#findings"))
+        wrapped = lines[:next(i for i, line in enumerate(lines) if line.startswith("IOCs"))]
+        assert not any(line.endswith("…") for line in wrapped)
+        assert "x" * 60 in "".join(lines)
+        assert body.index("Hypotheses") < body.index("IOCs")
+
+
+async def test_findings_cap_iocs_and_count_the_rest(tmp_cases):
+    urls = [f"http://c2.example/{i}" for i in range(12)]
+    state = json.dumps({"indicators": {"extracted_strings": {"urls": urls}}})
+    app, _ = _start(tmp_cases, _scripted(*_tool("st", "update_state", state)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.state)
+        body = _text(screen.query_one("#findings", Static))
+        assert "IOCs (12)" in body and "http://c2.example/7" in body
+        assert "http://c2.example/8" not in body and "+4 more in report" in body
+
+
+async def test_state_result_shows_summary_line_in_feed(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_rich_state()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 2)
+        assert _feed_lines(screen)[1].endswith("→ state saved: 2 alerts, 3 IOCs, 1 open hypotheses")
+
+
+async def test_pipeline_init_shows_case_name_and_summaries_stay_one_line(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_init_case(NEW), *_tool("1", "triage", "y" * 100),
+                                         *_tool("2", "extract_strings")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: "● indicators" in _text(s.query_one("#pipeline")))
+        lines = _visual_lines(screen.query_one("#pipeline"))
+        init_at = next(i for i, line in enumerate(lines) if "✓ init" in line)
+        assert lines[init_at + 1] == NEW
+        assert "✓ triage" in lines[init_at + 2]
+        assert lines[init_at + 3].endswith("…") and "yyy" in lines[init_at + 3]
+        assert lines[init_at + 4].startswith("● indicators")
+
+
+async def test_page_keys_scroll_feed_while_say_keeps_focus(tmp_cases):
+    msgs = [AssistantMessage([TextBlock(f"event {i}")], "m") for i in range(200)]
+    app, _ = _start(tmp_cases, _scripted(*msgs))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 200)
+        feed = screen.query_one("#feed")
+        await _until(pilot, lambda: feed.scroll_y == feed.max_scroll_y > 0)
+        await pilot.press("pageup")
+        await _until(pilot, lambda: feed.scroll_y < feed.max_scroll_y)
+        await pilot.press("ctrl+home")
+        await _until(pilot, lambda: feed.scroll_y == 0)
+        await pilot.press("pagedown")
+        await _until(pilot, lambda: feed.scroll_y > 0)
+        await pilot.press("ctrl+end")
+        await _until(pilot, lambda: feed.scroll_y == feed.max_scroll_y)
+        assert _say(screen).has_focus
+
+
+async def test_ctrl_e_expands_and_collapses_all_results_in_phase_tab(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "write_report"), *_tool("2", "pull_report")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        await pilot.press("5")
+        await _until(pilot, lambda: len(screen.query(Collapsible)) == 2)
+        await pilot.press("ctrl+e")
+        assert not any(c.collapsed for c in screen.query(Collapsible))
+        await pilot.press("ctrl+e")
+        assert all(c.collapsed for c in screen.query(Collapsible))
+        assert _say(screen).has_focus
+
+
+async def test_footer_shows_feed_keys(tmp_cases):
+    app, _ = _start(tmp_cases)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        shown = {k for k, b in screen.active_bindings.items() if b.binding.show}
+        assert {"0", "pageup"} <= shown and not {"pagedown", "ctrl+e"} & shown
+        await pilot.press("1")
+        await _until(pilot, lambda: "ctrl+e" in {k for k, b in screen.active_bindings.items()
+                                                 if b.binding.show})
+
+
+async def test_home_case_list_refreshes_after_returning(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(_done()))
+    async with app.run_test() as pilot:
+        table = pilot.app.screen.query_one("#cases", DataTable)
+        assert table.row_count == 2
+        await _open_run(pilot, lambda s: s.model.status == "idle")
+        shutil.copytree(tmp_cases / NEW, tmp_cases / ("013-" + "c" * 12))
+        await pilot.press("ctrl+b")
+        await _until(pilot, lambda: isinstance(pilot.app.screen, HomeScreen))
+        await _until(pilot, lambda: table.row_count == 3)
+
+
+async def test_open_in_zed_without_report_notifies(tmp_cases, monkeypatch):
+    notes = _record_notify(monkeypatch)
+    calls = []
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **k: calls.append(argv))
+    async with _app(tmp_cases).run_test() as pilot:
+        await _open_case(pilot, 1)
+        await pilot.press("o")
+        await _until(pilot, lambda: notes)
+        assert calls == [] and [m for m, _ in notes] == ["No REPORT.md in this case"]
+
+
+@pytest.mark.parametrize("evil", ["x\x1b]0;PWNED\x1b\\y", "\x1b]52;c;ZXZpbA==\x07"])
+async def test_case_screen_strips_control_characters(tmp_cases, evil):
+    state = _state(verdict={"label": "MALICIOUS", "confidence": "high", "anchors": [evil, "second"]},
+                   indicators={"extracted_strings": {"urls": [evil]}})
+    (tmp_cases / NEW / "CURRENT_STATE.json").write_text(state, encoding="utf-8")
+    (tmp_cases / NEW / "REPORT.md").write_text(f"# Report {evil}\n\n{evil}\n", encoding="utf-8")
+    async with _app(tmp_cases).run_test() as pilot:
+        screen = await _open_case(pilot, 0)
+        shown = [_text(screen.query_one("#verdict", Static)), screen.query_one(Markdown).source]
+        assert all("\x1b" not in t and "\x07" not in t for t in shown)
+        assert "PWNED" in shown[0] or "ZXZpbA" in shown[0]
+
+
+async def test_all_view_long_line_is_one_trimmed_line(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(AssistantMessage([TextBlock("word " * 40)], "m")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 1)
+        line = screen.query_one("#feed").query(".line").first()
+        await _until(pilot, lambda: line.outer_size.height == 1)
+        assert _visual_lines(line)[0].endswith("…")
+
+
+async def test_phase_tab_shows_agent_text_once(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"),
+                                         AssistantMessage([TextBlock("packed\nwith UPX")], "m")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 3)
+        await pilot.press("1")
+        await _until(pilot, lambda: any("packed\nwith UPX" in line for line in _feed_lines(screen)))
+        text_line = next(line for line in _feed_lines(screen) if "packed" in line)
+        assert text_line.count("packed") == 1
+
+
+async def test_steering_message_appears_in_feed(tmp_cases):
+    app, sessions = _start(tmp_cases)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        await pilot.press(*"check overlay", "enter")
+        await _until(pilot, lambda: _feed_lines(screen))
+        assert _feed_lines(screen)[-1].endswith("you: check overlay")

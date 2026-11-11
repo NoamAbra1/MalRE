@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "static-malware-analyzer": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${CLAUDE_PROJECT_DIR}",
+        "python",
+        "-m",
+        "core.runner.mcp_server"
+      ],
+      "env": {
+        "MALWARE_ANALYZER_CONFIG": "${CLAUDE_PROJECT_DIR}/config/runner.toml"
+      }
+    }
+  }
+}

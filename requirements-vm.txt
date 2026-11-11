@@ -1,0 +1,9 @@
+# Python libraries installed ON THE ANALYSIS VM (not the host).
+# Used by the helper scripts the runner deploys/executes on the VM
+# (e.g. peinfo_helper.py). Standalone tool binaries (Ghidra, capa, FLOSS,
+# diec, YARA, sigcheck, ilspycmd) are installed separately — see docs/SETUP-VM.md.
+pefile>=2024.8.26        # peinfo_helper.py: the whole PE parse, ordinal
+                         # resolution, imphash, overlay and Rich header
+cryptography>=42.0        # AES block modes for decode_blob.py --aes-key
+ppdeep>=20200505         # ssdeep-style fuzzy hashing in hash_helper.py. Pure
+                         # Python, so the wheel side-loads onto the offline VM.

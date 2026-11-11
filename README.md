@@ -1,0 +1,156 @@
+# Static Malware Analyzer
+
+An AI agent that reverse-engineers malicious Windows executables **without ever running them**,
+and writes an analyst-grade report. It drives real analysis tools (Ghidra, capa, FLOSS, YARA,
+Detect It Easy, ILSpy) inside an isolated VM, follows the evidence through packed and encrypted
+layers, and brings back only text.
+
+Created by **Noam Abra**. Works with Claude Code (primary) and OpenCode.
+
+> ⚠️ This tool handles **live malware**. Read [`docs/SAFETY.md`](docs/SAFETY.md) before you
+> point it at a real sample, and never run it on a machine you care about.
+
+## What it does
+
+You place a sample in the analysis VM and type `/analyze <sha256>`. The agent then:
+
+1. **Triages** it: signature, compiler, packer, entropy, and whether it is native or .NET.
+2. **Extracts indicators**: strings (including FLOSS-decoded ones), PE structure, capa
+   capabilities and YARA matches.
+3. **Decompiles** it: Ghidra headless for native code, ILSpy for .NET. It builds an index of
+   functions, resolved APIs and strings, then reads the code that matters, not every file.
+4. **Decodes embedded payloads**: XOR, RC4, AES, ChaCha20, base64, zlib and aPLib, chained
+   as the sample's own decoder does it. When no built-in transform fits, the agent writes the
+   decoder itself, and it runs in a locked-down sandbox on the VM.
+5. **Follows the chain**: each recovered stage (a decrypted PE, a UPX-unpacked binary,
+   shellcode) becomes its own case and goes through the same pipeline. Every extraction asks
+   for your approval first.
+6. **Writes a detection rule**: a YARA rule tested against the sample, and optionally against
+   a corpus of clean files to check for false positives.
+7. **Reports**: a verdict (`MALICIOUS` / `SUSPICIOUS` / `BENIGN`) with its confidence and
+   evidence, IOCs, MITRE ATT&CK mapping, the payload chain, and an explicit list of what the
+   analysis could not determine. Every claim cites the artifact it came from.
+
+The result lands on your host as `cases/<NNN>-<sha256[:12]>/REPORT.md`, next to the text
+output of every tool.
+
+## How it stays safe
+
+```
+ HOST (clean)                                   VM (disposable, no internet)
+ Claude Code + local LLM  ── SSH commands ──▶   analysis tools + the sample
+ cases/ (text only)       ◀── text files ────   C:\cases\...\<sha256>.bin
+```
+
+- **The sample is data, never a program.** Every command passes a guardrail in code that
+  refuses to run the sample or put it next to an execute or network command. A Claude Code
+  hook and a permission deny-list back it up.
+- **Only text comes back.** Reports, logs, decompiled C and JSON cross to the host; samples,
+  dumps and archives never do.
+- **No network.** The VM has no internet route, and the LLM is a local model on your LAN, so
+  malware-derived text never goes to a cloud provider.
+
+## What you need
+
+| Need | Notes |
+|---|---|
+| A Windows analysis VM | VMware on a Windows host, or UTM on an Apple Silicon Mac. About 130 GB of disk, plus 1-2 GB per case. |
+| A host machine | Python 3.11+, [`uv`](https://docs.astral.sh/uv/) on `PATH`, and [Claude Code](https://claude.com/claude-code) (or OpenCode). |
+| A local LLM | Behind an Anthropic-compatible proxy (LiteLLM or claude-code-router). It must be strong at tool use and following instructions. |
+| Time | Building the VM is the long part: plan an afternoon the first time. |
+
+## Setup (in this order)
+
+1. **Build the VM.** [`docs/SETUP-VM.md`](docs/SETUP-VM.md) for Windows + VMware, or
+   [`docs/SETUP-VM-MAC.md`](docs/SETUP-VM-MAC.md) for an Apple Silicon Mac + UTM (mostly
+   scripted).
+2. **Set up the host.** [`docs/SETUP-HOST.md`](docs/SETUP-HOST.md): install, point
+   `config/runner.toml` at the VM, and route Claude Code to your local LLM.
+3. **Run the preflight checks.** [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md): a few minutes of
+   commands, each catching a failure that really happened.
+
+## Your first analysis
+
+Try it on a **benign** binary first (any clean, known-good `.exe`), then on real samples.
+
+**1. Get the sample into the VM** without ever unpacking it on the host. Either:
+
+- copy the password-protected archive the sample came in (for example, a MalwareBazaar zip
+  with the password `infected`) to the VM with `scp`, and extract it there with a tool that
+  handles passwords (such as 7-Zip, copied in with your other installers), or
+- put the sample in an ISO image on the host and attach it to the VM as a CD drive.
+
+**2. Place it** under a case folder, named by its hash and read-only. In PowerShell on the VM:
+
+```powershell
+$f   = "C:\path\to\extracted\sample"            # the file you just brought in
+$sha = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+$dir = "C:\cases\001-$($sha.Substring(0,12))\sample"   # any unused 3-digit number
+New-Item -ItemType Directory -Force $dir | Out-Null
+Move-Item $f "$dir\$sha.bin"
+attrib +R "$dir\$sha.bin"
+$sha                                             # copy this hash
+```
+
+The case number can be any unused 3-digit number; cases are found by the hash. The `.bin`
+name keeps Windows from treating the file as a program. Never double-click anything in the VM.
+
+**3. Run the analysis** from the repo root on the host (the plugin finds its config there):
+
+```bash
+claude --plugin-dir ./adapters/claude-code
+```
+
+```
+/analyze <sha256>
+```
+
+| Command | What it does |
+|---|---|
+| `/triage <sha256>` | A quick look: signature, compiler, packer, native vs .NET. |
+| `/analyze <sha256>` | The full pipeline above, ending in the report. Large binaries take a while. |
+| `/report <sha256>` | Re-render the report from what the analysis has already found. |
+
+When the agent wants to extract a hidden payload, Claude Code asks for your approval. Answer
+`y` to let it follow the chain.
+
+**4. Read the report** at `cases/<NNN>-<sha256[:12]>/REPORT.md`.
+
+**5. Revert the VM** to its clean snapshot when you are done with a sample.
+
+## Other ways to run it
+
+- **Live terminal UI**: watch the pipeline, the current tool and the findings as they come
+  in, and browse past cases. See [`tui/README.md`](tui/README.md).
+- **OpenCode**: the same tools and methodology under OpenCode. See
+  [`adapters/opencode/README.md`](adapters/opencode/README.md).
+
+## Status and scope
+
+Static analysis only: the sample is never executed. The design leaves room for a dynamic
+(detonation) phase later; see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Contributing
+
+```bash
+uv sync --extra dev
+uv run pytest            # offline, benign fixtures only, no VM needed
+```
+
+| Path | What lives there |
+|---|---|
+| `core/` | The CLI-agnostic brain: methodology prompts, state schema, YARA rules, the guarded tool-runner and the MCP server |
+| `adapters/` | Thin per-CLI plugins (Claude Code, OpenCode) |
+| `tui/` | The live terminal UI |
+| `config/` | `*.example.*` templates; your `runner.toml` stays local (gitignored) |
+| `docs/` | Setup guides, safety model, architecture |
+| `tests/` | pytest, benign fixtures only |
+
+Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the design and
+[`CLAUDE.md`](CLAUDE.md) for the rules every change must follow (it is written for coding
+agents, and applies to humans too). Never commit a sample: `.gitignore` blocks the usual
+extensions, but check before every `git add`.
+
+## License
+
+MIT. Copyright (c) 2026 Noam Abra. See [`LICENSE`](LICENSE).

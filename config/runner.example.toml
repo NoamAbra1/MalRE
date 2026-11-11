@@ -1,0 +1,41 @@
+# Copy to config/runner.toml (gitignored) and fill in for your environment.
+# This file tells the tool-runner WHERE to run tools and HOW to talk to the VM.
+
+[transport]
+# How the host reaches the analysis VM.
+#   ssh   -> run every tool on the VM over SSH (recommended; host stays clean)
+#   local -> run tools on this machine (only for running tests/dev on benign fixtures)
+kind = "ssh"
+host = "192.168.0.0"                # VM IP on a host-only / NAT network with NO internet
+user = "analyst"
+key_path = "~/.ssh/vm_analyst"      # password auth is disabled by design
+port = 22
+
+[backend]
+# How a tool is invoked ON the VM.
+#   native -> call the installed CLI/headless binaries directly (v1 default)
+#   docker -> run each tool in a --network=none container (future phase)
+kind = "native"
+
+[paths]
+# Case directories live ON THE VM, next to the sample. The host only ever
+# pulls back TEXT artifacts (see SAFETY.md: host-clean invariant).
+vm_case_root = "C:/cases"       # where case dirs are created on the VM
+host_pull_dir = "./cases"       # where text artifacts are copied on the host (gitignored)
+vm_helpers_dir = "C:/agent-helpers"   # deployed python helpers (see docs/SETUP-VM.md)
+vm_yara_rules = "C:/agent-helpers/yara"   # dir holding the deployed core/yara/ tree; wrapper scans <dir>/index.yar
+
+# Absolute paths to the tools on the VM. Adjust to your snapshot's install layout.
+[paths.tools]
+ghidra   = "C:/ghidra/support/analyzeHeadless.bat"
+diec     = "C:/tools/die/diec.exe"
+capa     = "C:/tools/capa/capa.exe"
+floss    = "C:/tools/floss/floss.exe"
+sigcheck = "C:/tools/sysinternals/sigcheck.exe"
+strings  = "C:/tools/sysinternals/strings.exe"
+yara     = "C:/tools/yara/yara64.exe"
+# Absolute, not the bare name: the runner's SSH session is non-interactive and
+# does not inherit the PATH entry the .NET SDK installer adds.
+ilspycmd = "C:/Users/analyst/.dotnet/tools/ilspycmd.exe"
+upx      = "C:/tools/upx/upx.exe"
+python   = "python"              # VM python for the pefile helpers

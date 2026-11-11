@@ -1,0 +1,64 @@
+# ============================================================
+# Samples & analysis artifacts — NEVER COMMIT
+# A malware sample reaching the remote is a security incident.
+# ============================================================
+samples/
+cases/
+status/
+*.exe
+*.exe_
+*.dll
+*.sys
+*.scr
+*.bin
+*.mal
+*.dmp
+*.raw
+*.img
+# Archives often carry samples
+*.zip
+*.7z
+*.rar
+*.gz
+*.tar
+
+# Secrets / machine-local config (templates are committed as *.example.*)
+config/runner.toml
+config/settings.json
+.env
+*.key
+*.pem
+id_*
+# A byte-identical copy of the live runner.toml (VM IP, SSH key path). Named so that
+# the "*.example.* is committed" convention would have waved it through.
+config/runner.example - Copy.toml
+
+# Engagement run logs: real-sample notes quoting the VM IP and case layout - the same
+# machine-local detail config/runner.toml is ignored for. Same class as cases/.
+logs/
+
+# Brainstorming mockups render real case data (IOCs, decoded strings). Same class as cases/.
+.superpowers/
+
+# Python / build
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Agent worktrees
+.claude/worktrees/

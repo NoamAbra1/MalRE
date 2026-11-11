@@ -1,0 +1,41 @@
+[project]
+name = "malware-analyzer-core"
+version = "0.1.0"
+description = "CLI-agnostic core for agentic static malware analysis: tool-runner, guardrails, state schema, and MCP server."
+# HOST package deps only. The host never parses malware itself — it orchestrates
+# tools that run on the VM and reads back their TEXT output. So the heavy
+# binary-analysis libraries (pefile/yara/capa) are NOT host deps; they live
+# on the VM (see requirements-vm.txt). This keeps the host clean by construction.
+requires-python = ">=3.11"
+authors = [{ name = "Noam Abra" }]
+license = "MIT"
+dependencies = [
+    "pydantic>=2.6",        # typed config + state validation
+    "paramiko>=3.4",        # SSH transport to the analysis VM
+    "mcp>=1.2",             # Model Context Protocol server (portable tool layer)
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-mock>=3.12",
+    "claude-agent-sdk>=0.2.179",
+    "textual>=8.2.8",
+]
+
+# The live analyze TUI (`python -m tui`).
+tui = [
+    "claude-agent-sdk>=0.2.179",
+    "textual>=8.2.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["core"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

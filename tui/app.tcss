@@ -1,0 +1,169 @@
+#new, #cases, #empty, #verdict, #no-report, CaseScreen Markdown {
+    border: round $panel-lighten-2;
+    border-title-color: $text-accent;
+    border-title-style: bold;
+}
+
+#new {
+    height: auto;
+    padding: 0 1;
+}
+
+#hash-error {
+    color: $error;
+    height: 1;
+    padding: 0 1;
+}
+
+#cases {
+    height: 1fr;
+}
+
+#empty {
+    height: 1fr;
+    content-align: center middle;
+    color: $foreground-muted;
+}
+
+#verdict {
+    padding: 0 1;
+    height: auto;
+}
+
+#no-report {
+    padding: 0 1;
+    height: auto;
+    color: $foreground-muted;
+}
+
+#topbar {
+    height: 1;
+    background: $boost;
+}
+
+#top {
+    width: 1fr;
+    padding: 0 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#clock {
+    width: auto;
+    padding: 0 1;
+}
+
+#prompt {
+    display: none;
+    height: auto;
+    max-height: 10;
+    padding: 0 1;
+    border: round $warning;
+    border-title-color: $warning;
+    border-title-style: bold;
+}
+
+#feed > .phase-rule {
+    padding-left: 0;
+    margin-top: 1;
+    text-wrap: nowrap;
+    text-overflow: clip;
+}
+
+#feed > .phase-rule:first-child {
+    margin-top: 0;
+}
+
+#body {
+    height: 1fr;
+}
+
+#pipeline, #middle, #findings {
+    height: 1fr;
+    border: round $panel-lighten-2;
+    border-title-color: $text-accent;
+    border-title-style: bold;
+}
+
+#pipeline {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    width: 30;
+    padding: 0 1;
+}
+
+#middle {
+    width: 1fr;
+}
+
+#tabs {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#feed {
+    height: 1fr;
+    padding: 0 1;
+}
+
+#feed > Static {
+    height: auto;
+    padding-left: 2;
+}
+
+#feed > .line {
+    padding-left: 0;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#findings {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    width: 38;
+    padding: 0 1;
+}
+
+#phase-head {
+    display: none;
+    height: 1;
+    padding: 0 1;
+}
+
+#say.pending {
+    border: tall $warning;
+}
+
+#feed Collapsible {
+    background: transparent;
+    border-top: none;
+    padding: 0;
+}
+
+#feed CollapsibleTitle {
+    padding: 0;
+}
+
+#findings.-malicious {
+    border: round $error;
+}
+
+#findings.-suspicious {
+    border: round $warning;
+}
+
+#findings.-benign {
+    border: round $success;
+}
+
+RunScreen.-mid #findings {
+    width: 32;
+}
+
+RunScreen.-narrow #pipeline {
+    width: 26;
+}
+
+RunScreen.-narrow #findings {
+    width: 28;
+}

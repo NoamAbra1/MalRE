@@ -1,0 +1,40 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "malware_analyzer": {
+      "type": "local",
+      "command": ["uv", "run", "python", "-m", "core.runner.mcp_server"],
+      "environment": {
+        "MALWARE_ANALYZER_CONFIG": "config/runner.toml"
+      },
+      "enabled": true
+    }
+  },
+  "permission": {
+    "webfetch": "deny",
+    "malware_analyzer_extract_child": "ask",
+    "malware_analyzer_upx_unpack": "ask",
+    "bash": {
+      "*": "ask",
+      "uv run pytest*": "allow",
+      "git *": "allow",
+      "start *": "deny",
+      "*Start-Process*": "deny",
+      "*Invoke-Item*": "deny",
+      "*Invoke-WebRequest*": "deny",
+      "curl *": "deny",
+      "wget *": "deny",
+      "bitsadmin *": "deny",
+      "cmd /c *": "deny",
+      "cmd.exe *": "deny",
+      "powershell *": "deny",
+      "pwsh *": "deny",
+      "rundll32 *": "deny",
+      "regsvr32 *": "deny",
+      "wscript *": "deny",
+      "cscript *": "deny",
+      "*.exe_*": "deny",
+      "*.bin": "deny"
+    }
+  }
+}

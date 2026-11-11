@@ -1,0 +1,46 @@
+{
+  "$comment": "Copy relevant parts into .claude/settings.json. Coarse backstop permissions; the real guardrails are validate.py (MCP) and the PreToolUse hook. Every Bash rule has a PowerShell twin: on Windows the PowerShell tool is a second shell. extract_child and upx_unpack are 'ask': they write a new payload on the VM, so the analyst approves every layer. Ask rules are evaluated before allow rules, so the mcp__* allow does not cover them.",
+  "permissions": {
+    "deny": [
+      "Bash(start *)",
+      "Bash(*Start-Process*)",
+      "Bash(*Invoke-Item*)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(*Invoke-WebRequest*)",
+      "Bash(*Invoke-RestMethod*)",
+      "Bash(bitsadmin *)",
+      "Bash(*certutil*-urlcache*)",
+      "Bash(*.exe_*)",
+      "Bash(*.bin)",
+      "PowerShell(start *)",
+      "PowerShell(*Start-Process*)",
+      "PowerShell(*Invoke-Item*)",
+      "PowerShell(*Invoke-Expression*)",
+      "PowerShell(curl *)",
+      "PowerShell(wget *)",
+      "PowerShell(iwr *)",
+      "PowerShell(irm *)",
+      "PowerShell(*Invoke-WebRequest*)",
+      "PowerShell(*Invoke-RestMethod*)",
+      "PowerShell(*Start-BitsTransfer*)",
+      "PowerShell(*Net.WebClient*)",
+      "PowerShell(bitsadmin *)",
+      "PowerShell(*certutil*-urlcache*)",
+      "PowerShell(*.exe_*)",
+      "PowerShell(*.bin)",
+      "Read(./samples/**)",
+      "Read(./cases/**/sample/**)"
+    ],
+    "ask": [
+      "mcp__plugin_static-malware-analyzer_static-malware-analyzer__extract_child",
+      "mcp__plugin_static-malware-analyzer_static-malware-analyzer__upx_unpack"
+    ],
+    "allow": [
+      "mcp__plugin_static-malware-analyzer_static-malware-analyzer__*",
+      "Bash(uv run pytest*)",
+      "Bash(git *)",
+      "Read(./cases/**)"
+    ]
+  }
+}
