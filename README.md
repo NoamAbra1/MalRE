@@ -5,7 +5,7 @@ and writes an analyst-grade report. It drives real analysis tools (Ghidra, capa,
 Detect It Easy, ILSpy) inside an isolated VM, follows the evidence through packed and encrypted
 layers, and brings back only text.
 
-Created by **Noam Abra**. Works with Claude Code and OpenCode.
+Works with Claude Code and OpenCode.
 
 > ⚠️ This tool handles **live malware**. Read [`docs/SAFETY.md`](docs/SAFETY.md) before you
 > point it at a real sample, and never run it on a machine you care about.
