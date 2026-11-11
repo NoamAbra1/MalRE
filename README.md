@@ -68,9 +68,9 @@ flowchart LR
     MCP ==>|SSH commands| TOOLS
     TOOLS ==>|text only| CASES
 
-    classDef node fill:#f8fafc,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef box fill:#f8fafc,stroke:#475569,stroke-width:1.5px,color:#0f172a
     classDef sample fill:#fef2f2,stroke:#b91c1c,stroke-width:1.5px,color:#7f1d1d
-    class CLI,MCP,CASES,LLM,TOOLS node
+    class CLI,MCP,CASES,LLM,TOOLS box
     class SAMPLE sample
     style HOST fill:transparent,stroke:#64748b,stroke-width:1.5px,color:#64748b
     style VM fill:transparent,stroke:#b91c1c,stroke-width:1.5px,stroke-dasharray:5 4,color:#b91c1c
