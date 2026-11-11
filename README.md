@@ -50,39 +50,31 @@ output of every tool.
 
 ```mermaid
 flowchart LR
-    subgraph HOST["🖥️ &nbsp;Your host &nbsp;·&nbsp; clean"]
+    subgraph HOST["HOST &nbsp;(clean)"]
         direction TB
-        CLI["🤖 <b>Claude Code / OpenCode</b>"]
-        MCP["🛡️ <b>Guarded MCP server</b><br/><i>validates every command</i>"]
-        CASES["📄 <b>cases/</b><br/><i>reports · logs · decompiled C</i>"]
+        CLI["<b>Claude Code / OpenCode</b>"]
+        MCP["<b>Guarded MCP server</b><br/><i>validates every command</i>"]
+        CASES["<b>cases/</b><br/><i>reports, logs, decompiled C</i>"]
         CLI --> MCP
     end
-    LLM["🧠 <b>Local LLM</b><br/><i>on your LAN</i>"]
-    subgraph VM["🧪 &nbsp;Windows VM &nbsp;·&nbsp; disposable &nbsp;·&nbsp; no internet"]
+    LLM["<b>Local LLM</b><br/><i>on your LAN</i>"]
+    subgraph VM["WINDOWS VM &nbsp;(isolated, no internet)"]
         direction TB
-        TOOLS["🔬 <b>Analysis tools</b><br/><i>Ghidra · capa · FLOSS<br/>YARA · DIE · ILSpy</i>"]
-        SAMPLE[("☣️ <b>sha256.bin</b><br/><i>read-only · never run</i>")]
+        TOOLS["<b>Analysis tools</b><br/><i>Ghidra, capa, FLOSS,<br/>YARA, DIE, ILSpy</i>"]
+        SAMPLE[("<b>sha256.bin</b><br/><i>read-only, never run</i>")]
         TOOLS -.->|reads as data| SAMPLE
     end
     CLI <-->|prompts| LLM
     MCP ==>|SSH commands| TOOLS
     TOOLS ==>|text only| CASES
 
-    classDef host fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#0f172a
-    classDef llm fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#0f172a
-    classDef tool fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#0f172a
-    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#0f172a
-    class CLI,MCP,CASES host
-    class LLM llm
-    class TOOLS tool
-    class SAMPLE danger
-    style HOST fill:transparent,stroke:#2563eb,stroke-width:2px,stroke-dasharray:6 4,color:#2563eb
-    style VM fill:transparent,stroke:#dc2626,stroke-width:2px,stroke-dasharray:6 4,color:#dc2626
-    linkStyle 0 stroke:#2563eb,stroke-width:2px
-    linkStyle 1 stroke:#dc2626,stroke-width:2px
-    linkStyle 2 stroke:#7c3aed,stroke-width:2px
-    linkStyle 3 stroke:#d97706,stroke-width:3px
-    linkStyle 4 stroke:#16a34a,stroke-width:3px
+    classDef node fill:#f8fafc,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef sample fill:#fef2f2,stroke:#b91c1c,stroke-width:1.5px,color:#7f1d1d
+    class CLI,MCP,CASES,LLM,TOOLS node
+    class SAMPLE sample
+    style HOST fill:transparent,stroke:#64748b,stroke-width:1.5px,color:#64748b
+    style VM fill:transparent,stroke:#b91c1c,stroke-width:1.5px,stroke-dasharray:5 4,color:#b91c1c
+    linkStyle default stroke:#64748b,stroke-width:1.5px
 ```
 
 - **The sample is data, never a program.** Every command passes a guardrail in code that
