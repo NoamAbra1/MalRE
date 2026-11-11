@@ -1,13 +1,31 @@
+<div align="center">
+
 # Static Malware Analyzer
 
-An AI agent that reverse-engineers malicious Windows executables **without ever running them**,
-and writes an analyst-grade report. It drives real analysis tools (Ghidra, capa, FLOSS, YARA,
-Detect It Easy, ILSpy) inside an isolated VM, follows the evidence through packed and encrypted
-layers, and brings back only text.
+### An AI agent that reverse-engineers Windows malware without ever running it.
 
-Works with Claude Code and OpenCode.
+It drives Ghidra, capa, FLOSS, YARA, Detect It Easy and ILSpy inside an isolated VM, follows the
+evidence through packed and encrypted layers, and hands you an analyst-grade report.
+Only text ever leaves the VM.
 
-> ⚠️ This tool handles **live malware**. Read [`docs/SAFETY.md`](docs/SAFETY.md) before you
+[![License: MIT](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
+[![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square)](adapters/claude-code)
+[![OpenCode adapter](https://img.shields.io/badge/OpenCode-adapter-555555?style=flat-square)](adapters/opencode/README.md)
+[![Static analysis only](https://img.shields.io/badge/analysis-static_only-2ea44f?style=flat-square)](docs/SAFETY.md)
+
+[What it does](#what-it-does) · [How it stays safe](#how-it-stays-safe) · [Setup](#setup-in-this-order) · [First analysis](#your-first-analysis) · [Safety model](docs/SAFETY.md)
+
+<br />
+
+<img src="docs/assets/tui-findings.png" alt="The reconstructed execution flow and key functions of a real loader, as the agent recovered them, shown in the terminal UI" width="1000" />
+
+<sub>A real case: the execution flow and key functions the agent recovered from a BYOVD loader that delivers XWorm.</sub>
+
+</div>
+
+> [!WARNING]
+> This tool handles **live malware**. Read [`docs/SAFETY.md`](docs/SAFETY.md) before you
 > point it at a real sample, and never run it on a machine you care about.
 
 ## What it does
@@ -34,12 +52,41 @@ You place a sample in the analysis VM and type `/analyze <sha256>`. The agent th
 The result lands on your host as `cases/<NNN>-<sha256[:12]>/REPORT.md`, next to the text
 output of every tool.
 
+<p align="center">
+  <img src="docs/assets/tui-verdict.png" alt="A case's verdict with its evidence anchors, the extracted IOCs, and the start of the report" width="1000" />
+  <br />
+  <sub>The verdict for the same case: each anchor names the code or decoded data it rests on, followed by the IOCs and the report.</sub>
+</p>
+
 ## How it stays safe
 
-```
- HOST (clean)                                   VM (disposable, no internet)
- agent CLI + local LLM    ── SSH commands ──▶   analysis tools + the sample
- cases/ (text only)       ◀── text files ────   C:\cases\...\<sha256>.bin
+```mermaid
+flowchart LR
+    subgraph HOST["HOST &nbsp;(clean)"]
+        direction TB
+        CLI["<b>Claude Code / OpenCode</b>"]
+        MCP["<b>Guarded MCP server</b><br/><i>validates every command</i>"]
+        CASES["<b>cases/</b><br/><i>reports, logs, decompiled C</i>"]
+        CLI --> MCP
+    end
+    LLM["<b>Local LLM</b><br/><i>on your LAN</i>"]
+    subgraph VM["WINDOWS VM &nbsp;(isolated, no internet)"]
+        direction TB
+        TOOLS["<b>Analysis tools</b><br/><i>Ghidra, capa, FLOSS,<br/>YARA, DIE, ILSpy</i>"]
+        SAMPLE[("<b>sha256.bin</b><br/><i>read-only, never run</i>")]
+        TOOLS -.->|reads as data| SAMPLE
+    end
+    CLI <-->|prompts| LLM
+    MCP ==>|SSH commands| TOOLS
+    TOOLS ==>|text only| CASES
+
+    classDef box fill:#f8fafc,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef sample fill:#fef2f2,stroke:#b91c1c,stroke-width:1.5px,color:#7f1d1d
+    class CLI,MCP,CASES,LLM,TOOLS box
+    class SAMPLE sample
+    style HOST fill:transparent,stroke:#64748b,stroke-width:1.5px,color:#64748b
+    style VM fill:transparent,stroke:#b91c1c,stroke-width:1.5px,stroke-dasharray:5 4,color:#b91c1c
+    linkStyle default stroke:#64748b,stroke-width:1.5px
 ```
 
 - **The sample is data, never a program.** Every command passes a guardrail in code that
@@ -125,6 +172,10 @@ to let the agent follow the chain.
 - **Live terminal UI** (Claude Code only): watch the pipeline, the current tool and the
   findings as they come in, and browse past cases. See [`tui/README.md`](tui/README.md).
 
+<p align="center">
+  <img src="docs/assets/tui-cases.png" alt="The terminal UI's home screen: a sha256 input and the list of cases with their verdicts, stages and parent cases" width="900" />
+</p>
+
 ## Status and scope
 
 Static analysis only: the sample is never executed. The design leaves room for a dynamic
@@ -151,6 +202,16 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the design and
 agents, and applies to humans too). Never commit a sample: `.gitignore` blocks the usual
 extensions, but check before every `git add`.
 
+## Responsible use
+
+This project is for defensive malware analysis and research. You are responsible for how you
+obtain, store and handle samples, and for following the laws and terms that apply to you. It
+comes with no warranty (see the license): keep the VM isolated, and revert it after each
+sample.
+
+Found a way around a guardrail? Please report it privately, as described in
+[`SECURITY.md`](SECURITY.md), not in a public issue.
+
 ## License
 
-MIT. Copyright (c) 2026 Noam Abra. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE).
