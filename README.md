@@ -16,6 +16,12 @@ Only text ever leaves the VM.
 
 [What it does](#what-it-does) · [How it stays safe](#how-it-stays-safe) · [Setup](#setup-in-this-order) · [First analysis](#your-first-analysis) · [Safety model](docs/SAFETY.md)
 
+<br />
+
+<img src="docs/assets/tui-findings.png" alt="The reconstructed execution flow and key functions of a real loader, as the agent recovered them, shown in the terminal UI" width="1000" />
+
+<sub>A real case: the execution flow and key functions the agent recovered from a BYOVD loader that delivers XWorm.</sub>
+
 </div>
 
 > [!WARNING]
@@ -45,6 +51,12 @@ You place a sample in the analysis VM and type `/analyze <sha256>`. The agent th
 
 The result lands on your host as `cases/<NNN>-<sha256[:12]>/REPORT.md`, next to the text
 output of every tool.
+
+<p align="center">
+  <img src="docs/assets/tui-verdict.png" alt="A case's verdict with its evidence anchors, the extracted IOCs, and the start of the report" width="1000" />
+  <br />
+  <sub>The verdict for the same case: each anchor names the code or decoded data it rests on, followed by the IOCs and the report.</sub>
+</p>
 
 ## How it stays safe
 
@@ -159,6 +171,10 @@ to let the agent follow the chain.
 
 - **Live terminal UI** (Claude Code only): watch the pipeline, the current tool and the
   findings as they come in, and browse past cases. See [`tui/README.md`](tui/README.md).
+
+<p align="center">
+  <img src="docs/assets/tui-cases.png" alt="The terminal UI's home screen: a sha256 input and the list of cases with their verdicts, stages and parent cases" width="900" />
+</p>
 
 ## Status and scope
 
