@@ -88,13 +88,6 @@ DANGEROUS = [
     "cu''rl http://evil.example",
     'c"m"d /c calc',
     "Start-\"Process\" x",
-    # a host shell that reaches the VM can copy the sample out or run it there
-    "scp analyst@vm:C:/cases/001/sample/* /tmp/x",
-    "ssh analyst@vm dir",
-    "sftp analyst@vm",
-    "rsync -a analyst@vm:C:/cases/ /tmp/x",
-    "/usr/bin/ssh analyst@vm dir",
-    "echo x && scp a@vm:f /tmp/x",
     # git -c sets an alias, pager or sshCommand: a `!` alias runs any shell command
     "git -c alias.r='!scp a@vm:C:/cases/001/sample/* /tmp/x' r",
     "git -c core.sshCommand=evil fetch",
@@ -126,6 +119,9 @@ SAFE = [
     "echo done && git status",
     "ssh-keygen -l -f key.pub",
     "git push origin main",
+    # VM admin from the agent's shell is allowed by the owner's choice; approval prompts guard it
+    "ssh -i ~/.ssh/vm_analyst analyst@vm hostname",
+    "scp -r core/yara analyst@vm:C:/agent-helpers/yara/",
 ]
 
 

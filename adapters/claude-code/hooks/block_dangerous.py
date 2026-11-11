@@ -61,9 +61,6 @@ _DENY_RULES = [
      "network egress"),
     (re.compile(_BOUNDARY + r"(?:nc|ftp|tftp)(?:\.exe)?\s", re.IGNORECASE | re.MULTILINE),
      "network egress"),
-    (re.compile(_BOUNDARY + _PATH + r"(?:ssh|scp|sftp|rsync)(?:\.exe)?\s",
-                re.IGNORECASE | re.MULTILINE),
-     "host shell reaching the VM (the sample is reached only through the MCP tools)"),
     # Case-sensitive on purpose: `git -C <dir>` is ordinary, `git -c` sets config,
     # and a `!` alias or core.sshCommand set there runs any shell command.
     (re.compile(r"\bgit(?:\.exe)?(?:\s[^|;&\n]*?)?\s(?:-c|--config-env)(?:\s|=)"),
