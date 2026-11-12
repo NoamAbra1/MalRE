@@ -63,58 +63,40 @@
     border-title-style: bold;
 }
 
-#feed > .phase-rule {
-    padding-left: 0;
-    margin-top: 1;
-    text-wrap: nowrap;
-    text-overflow: clip;
-}
-
-#feed > .phase-rule:first-child {
-    margin-top: 0;
-}
-
 #body {
     height: 1fr;
 }
 
-#pipeline, #middle, #findings {
+#middle, #findings {
     height: 1fr;
     border: round $panel-lighten-2;
     border-title-color: $text-accent;
     border-title-style: bold;
 }
 
-#pipeline {
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-    width: 30;
-    padding: 0 1;
-}
-
 #middle {
     width: 1fr;
 }
 
-#tabs {
+#strip {
     height: 1;
     margin-bottom: 1;
 }
 
+.seg {
+    width: auto;
+}
+
+.seg.-on {
+    background: $accent;
+    color: $text;
+    text-style: bold;
+}
+
 #feed {
+    width: 1fr;
     height: 1fr;
     padding: 0 1;
-}
-
-#feed > Static {
-    height: auto;
-    padding-left: 2;
-}
-
-#feed > .line {
-    padding-left: 0;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
 #findings {
@@ -124,24 +106,8 @@
     padding: 0 1;
 }
 
-#phase-head {
-    display: none;
-    height: 1;
-    padding: 0 1;
-}
-
 #say.pending {
     border: tall $warning;
-}
-
-#feed Collapsible {
-    background: transparent;
-    border-top: none;
-    padding: 0;
-}
-
-#feed CollapsibleTitle {
-    padding: 0;
 }
 
 #findings.-malicious {
@@ -160,10 +126,75 @@ RunScreen.-mid #findings {
     width: 32;
 }
 
-RunScreen.-narrow #pipeline {
-    width: 26;
-}
-
 RunScreen.-narrow #findings {
     width: 28;
+}
+
+#feed > .cell {
+    height: auto;
+    margin-top: 1;
+}
+
+#feed > .-call {
+    border: round $panel-lighten-2;
+    border-title-color: $text-primary;
+    border-subtitle-color: $foreground-muted;
+    padding: 0 1;
+}
+
+#feed > .-call.-failed {
+    border: round $error;
+}
+
+#feed > .-call.-running {
+    border: dashed $accent;
+}
+
+#feed > .-note {
+    border-left: outer $panel-lighten-2;
+    padding: 0 1;
+}
+
+#feed > .-you {
+    border-left: outer $warning;
+    padding: 0 1;
+}
+
+#feed > .divider {
+    margin-top: 1;
+    text-wrap: nowrap;
+    text-overflow: clip;
+}
+
+#feed > .divider:first-child, #feed > .cell:first-child {
+    margin-top: 0;
+}
+
+#feed > .-call.-selected {
+    border: round $accent;
+}
+
+#feed > .-call.-failed.-selected {
+    border: heavy $error;
+}
+
+#feed > .-note.-selected, #feed > .-you.-selected {
+    background: $boost;
+    border-left: outer $accent;
+}
+
+#feed-row {
+    height: 1fr;
+}
+#rail {
+    width: 1;
+    height: 1fr;
+}
+
+CaseScreen MarkdownH2 {
+    color: $success;
+}
+
+CaseScreen MarkdownH3 {
+    color: $primary-lighten-3;
 }

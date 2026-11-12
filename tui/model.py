@@ -16,14 +16,6 @@ from claude_agent_sdk import (
 )
 
 PHASES = ("init", "triage", "indicators", "decompile", "payloads", "verdict", "report")
-TABS = (
-    ("all", None),
-    ("triage", {"init", "triage"}),
-    ("indicators", {"indicators"}),
-    ("decompile", {"decompile"}),
-    ("payloads", {"payloads"}),
-    ("report", {"verdict", "report"}),
-)
 TOOL_PHASE = {
     "init_case": "init",
     "triage": "triage",
@@ -227,9 +219,8 @@ class RunModel:
         uid, call = next(reversed(self._calls.items()))
         return f"{self._agent_types.get(uid, 'unknown')} agent" if call.name in _AGENT_TOOLS else call.name
 
-    def events_for(self, tab: str) -> list[FeedEvent]:
-        phases = dict(TABS)[tab]
-        return list(self.events) if phases is None else [e for e in self.events if e.phase in phases]
+    def events_for(self, phase: str | None) -> list[FeedEvent]:
+        return list(self.events) if phase is None else [e for e in self.events if e.phase == phase]
 
     def findings(self) -> Findings:
         return findings_of(self.state)

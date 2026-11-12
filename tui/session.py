@@ -21,6 +21,7 @@ from tui.safety import guard_shell
 REPO = Path(__file__).resolve().parents[1]
 PLUGIN_DIR = REPO / "adapters" / "claude-code"
 SETTINGS_FILE = REPO / "config" / "settings.example.json"
+RUNNER_CONFIG = REPO / "config" / "runner.toml"
 PLUGIN_NAME = "static-malware-analyzer"
 ANALYZE_COMMAND = f"{PLUGIN_NAME}:analyze"
 MCP_SERVER = f"plugin:{PLUGIN_NAME}:{PLUGIN_NAME}"
@@ -54,7 +55,11 @@ def init_problems(data: dict) -> list[str]:
         problems.append(f"plugin errors: {data['plugin_errors']}")
     server = next((s for s in data.get("mcp_servers") or [] if s.get("name") == MCP_SERVER), None)
     status = server.get("status") if server else "missing"
-    if status != "connected":
+    if status != "connected" and not RUNNER_CONFIG.exists():
+        problems.append(f"MCP server {MCP_SERVER} is {status}: config/runner.toml is missing; "
+                        "run `cp config/runner.example.toml config/runner.toml` and fill it in "
+                        "(docs/SETUP-HOST.md section 2)")
+    elif status != "connected":
         problems.append(f"MCP server {MCP_SERVER} is {status}; check config/runner.toml "
                         "and the VM connection")
     return problems

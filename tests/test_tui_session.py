@@ -99,6 +99,23 @@ def test_init_problems_reports_each_gap(data, needle):
     assert len(problems) == 1 and needle in problems[0]
 
 
+FAILED_MCP = {**GOOD_INIT, "mcp_servers": [{"name": MCP_SERVER, "status": "failed"}]}
+
+
+def test_init_problems_names_missing_runner_config(tmp_path, monkeypatch):
+    monkeypatch.setattr("tui.session.RUNNER_CONFIG", tmp_path / "runner.toml")
+    (problem,) = init_problems(FAILED_MCP)
+    assert "cp config/runner.example.toml config/runner.toml" in problem
+
+
+def test_init_problems_blames_vm_when_runner_config_exists(tmp_path, monkeypatch):
+    config = tmp_path / "runner.toml"
+    config.write_text("")
+    monkeypatch.setattr("tui.session.RUNNER_CONFIG", config)
+    (problem,) = init_problems(FAILED_MCP)
+    assert "VM connection" in problem and "cp " not in problem
+
+
 def _drive(bridge, tool, tool_input, *steps):
     async def go():
         task = asyncio.ensure_future(bridge.can_use_tool(tool, tool_input, None))
