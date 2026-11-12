@@ -16,7 +16,7 @@ from tui.model import (
     PHASES, PREVIEW_CHARS, RunModel, StepState, clean, short_tool_name,
 )
 from tui.screens.case import CaseScreen
-from tui.screens.feed import STEP_MARK as _STEP_MARK, Cell, Divider, mmss as _mmss
+from tui.screens.feed import STEP_MARK as _STEP_MARK, Cell, Divider, Rail, mmss as _mmss
 from tui.session import Prompt, PromptBridge
 from tui.styles import MUTED, VERDICT_TOKEN, verdict_style
 from tui.cases import CaseNotFound, resolve_case
@@ -141,7 +141,9 @@ class RunScreen(Screen):
                 with Horizontal(id="strip"):
                     for i in range(len(PHASES) + 1):
                         yield Static(id=f"seg-{i}", classes="seg")
-                yield VerticalScroll(id="feed")
+                with Horizontal(id="feed-row"):
+                    yield VerticalScroll(id="feed")
+                    yield Rail(id="rail")
             yield Static(id="findings")
         yield self._banner
         yield self._say
@@ -202,6 +204,7 @@ class RunScreen(Screen):
         self._render_strip()
         self._render_findings()
         await self._render_feed()
+        self._render_rail()
         self.refresh_bindings()
 
     def _elapsed(self, now: float) -> float:
@@ -341,6 +344,17 @@ class RunScreen(Screen):
             cell.add_class("-selected")
             if scroll:
                 self.query_one("#feed", VerticalScroll).scroll_to_widget(cell, animate=False)
+        self._render_rail()
+
+    def _render_rail(self) -> None:
+        self.query_one(Rail).set_marks([
+            "selected" if c is self.selected else "failed" if c.failed else "running" if c.running
+            else "you" if c.has_class("-you") else None for c in self._feed_cells()])
+
+    def on_rail_jump(self, message: Rail.Jump) -> None:
+        cells = self._feed_cells()
+        if message.index < len(cells):
+            self.select(cells[message.index])
 
     def action_move(self, delta: int) -> None:
         cells = self._feed_cells()

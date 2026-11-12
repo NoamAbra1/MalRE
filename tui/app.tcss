@@ -94,6 +94,7 @@
 }
 
 #feed {
+    width: 1fr;
     height: 1fr;
     padding: 0 1;
 }
@@ -180,4 +181,12 @@ RunScreen.-narrow #findings {
 #feed > .-note.-selected, #feed > .-you.-selected {
     background: $boost;
     border-left: outer $accent;
+}
+
+#feed-row {
+    height: 1fr;
+}
+#rail {
+    width: 1;
+    height: 1fr;
 }

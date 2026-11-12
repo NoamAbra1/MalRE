@@ -1,6 +1,7 @@
 from textual.content import Content
 from textual.events import Click
 from textual.message import Message
+from textual.widget import Widget
 from textual.widgets import Static
 
 from tui.model import LINE_CHARS, FeedEvent, StepState
@@ -150,3 +151,48 @@ class Divider(Static):
             ("── ", MUTED), (f"{STEP_MARK[step.status]} {self.phase}", "bold $text-secondary"),
             (f" {took}" if took else "", MUTED), (f" · {step.summary}" if step.summary else "", MUTED),
             (f" ✗{fails}", "$error") if fails else "", (" " + "─" * 300, MUTED)))
+
+
+class Rail(Widget):
+    _PRIORITY = {"you": 1, "running": 2, "failed": 3, "selected": 4}
+    _STYLE = {"you": "$warning", "running": "$accent", "failed": "$error", "selected": "$text"}
+
+    class Jump(Message):
+        def __init__(self, index: int):
+            super().__init__()
+            self.index = index
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._marks: list[str | None] = []
+
+    @staticmethod
+    def row_for(i: int, n: int, height: int) -> int:
+        return round(i * (height - 1) / max(n - 1, 1))
+
+    def set_marks(self, marks: list[str | None]) -> None:
+        if marks != self._marks:
+            self._marks = list(marks)
+            self.refresh()
+
+    def _rows(self) -> dict[int, int]:
+        rows: dict[int, int] = {}
+        height, n = self.size.height, len(self._marks)
+        for i, mark in enumerate(self._marks):
+            if mark is None:
+                continue
+            row = self.row_for(i, n, height)
+            if row not in rows or self._PRIORITY[mark] > self._PRIORITY[self._marks[rows[row]]]:
+                rows[row] = i
+        return rows
+
+    def render(self) -> Content:
+        rows = self._rows()
+        return Content("\n").join(
+            Content.styled("▐", self._STYLE[self._marks[rows[y]]]) if y in rows else Content(" ")
+            for y in range(self.size.height))
+
+    def on_click(self, event: Click) -> None:
+        index = self._rows().get(event.y)
+        if index is not None:
+            self.post_message(self.Jump(index))

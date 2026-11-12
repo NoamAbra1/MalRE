@@ -19,7 +19,7 @@ from textual.widgets import DataTable, Input, Markdown, Static
 
 from core.runner.state import AnalysisState
 from tui.screens import run as run_module
-from tui.screens.feed import Cell, Divider
+from tui.screens.feed import Cell, Divider, Rail
 from tui.app import AnalyzerApp, CaseScreen, HomeScreen, RunScreen, normalize_hash
 
 pytestmark = pytest.mark.anyio
@@ -1198,3 +1198,30 @@ async def test_empty_filter_keys_are_noops(tmp_cases, monkeypatch):
         await _until(pilot, lambda: not _cells(screen) and screen.selected is None)
         await pilot.press("up", "down", "enter", "ctrl+n", "ctrl+y")
         assert screen.selected is None and copied == [] and sessions[0].calls == []
+
+
+async def test_rail_marks_failed_you_and_selected_rows(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_calls(False, True, False)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 3 and _cells(s)[-1].result)
+        await pilot.press(*"hi", "enter")
+        await _until(pilot, lambda: len(_cells(screen)) == 4 and not screen._dirty)
+        assert screen.query_one(Rail)._marks == [None, "failed", None, "selected"]
+
+
+@pytest.mark.parametrize("i,n,height,row", [(0, 5, 9, 0), (4, 5, 9, 8), (2, 5, 9, 4), (0, 1, 9, 0)])
+def test_rail_row_mapping(i, n, height, row):
+    assert Rail.row_for(i, n, height) == row
+
+
+async def test_clicking_rail_mark_selects_that_cell(tmp_cases):
+    specs = [False] * 21
+    specs[5] = True
+    app, _ = _start(tmp_cases, _scripted(*_calls(*specs)))
+    async with app.run_test(size=(120, 50)) as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 21 and _cells(s)[-1].result)
+        rail = screen.query_one(Rail)
+        await _until(pilot, lambda: rail._marks and rail._marks[5] == "failed")
+        await pilot.click(rail, offset=(0, Rail.row_for(5, 21, rail.size.height)))
+        assert screen.selected is _cells(screen)[5]
+        await _until(pilot, lambda: _say(screen).has_focus)
