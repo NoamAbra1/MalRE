@@ -78,27 +78,30 @@
     height: 1fr;
 }
 
-#pipeline, #middle, #findings {
+#middle, #findings {
     height: 1fr;
     border: round $panel-lighten-2;
     border-title-color: $text-accent;
     border-title-style: bold;
 }
 
-#pipeline {
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-    width: 30;
-    padding: 0 1;
-}
-
 #middle {
     width: 1fr;
 }
 
-#tabs {
+#strip {
     height: 1;
     margin-bottom: 1;
+}
+
+.seg {
+    width: auto;
+}
+
+.seg.-on {
+    background: $accent;
+    color: $text;
+    text-style: bold;
 }
 
 #feed {
@@ -121,12 +124,6 @@
     text-wrap: nowrap;
     text-overflow: ellipsis;
     width: 38;
-    padding: 0 1;
-}
-
-#phase-head {
-    display: none;
-    height: 1;
     padding: 0 1;
 }
 
@@ -158,10 +155,6 @@
 
 RunScreen.-mid #findings {
     width: 32;
-}
-
-RunScreen.-narrow #pipeline {
-    width: 26;
 }
 
 RunScreen.-narrow #findings {

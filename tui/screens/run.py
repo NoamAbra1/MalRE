@@ -14,7 +14,7 @@ from textual.widget import Widget
 from textual.widgets import Collapsible, Footer, Input, Static
 
 from tui.model import (
-    LINE_CHARS, PREVIEW_CHARS, TABS, FeedEvent, RunModel, StepState, clean, short_tool_name,
+    LINE_CHARS, PHASES, PREVIEW_CHARS, FeedEvent, RunModel, StepState, clean, short_tool_name,
 )
 from tui.screens.case import CaseScreen
 from tui.session import Prompt, PromptBridge
@@ -86,16 +86,19 @@ class _SayInput(Input):
     def check_consume_key(self, key: str, character: str | None) -> bool:
         # Textual hides bindings for keys the focused Input consumes; RunScreen.check_action
         # hands a digit back to the input when it is being typed rather than used as a tab key.
-        return super().check_consume_key(key, character) and not (character or "").isdigit()
+        return super().check_consume_key(key, character) and not (
+            (character or "").isdigit() or character in ("[", "]"))
 
 
 class RunScreen(Screen):
     AUTO_FOCUS = "#say"
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (110, "-mid"), (140, "-wide")]
     BINDINGS = [
-        *[Binding(str(i), f"tab({i})", "Tabs" if i == 0 else name, priority=True, show=i == 0,
-                  key_display="0-5" if i == 0 else None)
-          for i, (name, _) in enumerate(TABS)],
+        *[Binding(str(i), f"filter({i})", "Phase", priority=True, show=i == 0,
+                  key_display="0-7" if i == 0 else None)
+          for i in range(len(PHASES) + 1)],
+        Binding("left_square_bracket", "filter_step(-1)", "Phase", priority=True, show=False),
+        Binding("right_square_bracket", "filter_step(1)", "Phase", priority=True, show=False),
         Binding("escape", "stop", "Stop"),
         Binding("pageup", "scroll_feed('page_up')", "Scroll", key_display="pgup/pgdn", priority=True),
         Binding("pagedown", "scroll_feed('page_down')", "Scroll", priority=True, show=False),
@@ -111,7 +114,7 @@ class RunScreen(Screen):
     def __init__(self, sha256: str):
         super().__init__()
         self.sha256 = sha256
-        self.tab = "all"
+        self.phase: str | None = None
         self._t0 = time.monotonic()
         self._active_since: float | None = self._t0
         self._active_total = 0.0
@@ -135,10 +138,10 @@ class RunScreen(Screen):
             yield Static(id="top")
             yield Static(id="clock")
         with Horizontal(id="body"):
-            yield Static(id="pipeline")
             with Vertical(id="middle"):
-                yield Static(id="tabs")
-                yield Static(id="phase-head")
+                with Horizontal(id="strip"):
+                    for i in range(len(PHASES) + 1):
+                        yield Static(id=f"seg-{i}", classes="seg")
                 yield VerticalScroll(id="feed")
             yield Static(id="findings")
         yield self._banner
@@ -148,7 +151,7 @@ class RunScreen(Screen):
     def on_mount(self) -> None:
         self.session = self.app.session_factory(self.sha256, self.model, self.bridge,
                                                 on_update=self._mark_dirty)
-        for panel, title in (("#pipeline", "Pipeline"), ("#middle", "Activity"), ("#findings", "Findings")):
+        for panel, title in (("#middle", "Activity"), ("#findings", "Findings")):
             self.query_one(panel).border_title = title
         self.run_worker(self.session.run())
         self.set_interval(RENDER_EVERY, self._tick)
@@ -197,7 +200,7 @@ class RunScreen(Screen):
             ended = self.model.status in _ENDED
             self._say.placeholder = FINISHED.format(self._status()) if ended else STEER
         self._render_clock()
-        self._render_tabs()
+        self._render_strip()
         self._render_findings()
         await self._render_feed()
         self.refresh_bindings()
@@ -234,49 +237,23 @@ class RunScreen(Screen):
         self.query_one("#top", Static).update(
             Content.styled(" · ", MUTED).join(p for p in parts if p.plain))
         self.query_one("#clock", Static).update(Content.styled(f"elapsed {_mmss(self._elapsed(now))}", MUTED))
-        lines = []
-        for phase, step in m.steps.items():
-            took = "" if step.started is None else _mmss((step.ended or now) - step.started)
-            style = _STEP_STYLE[step.status]
-            lines.append(Content.assemble((f"{_STEP_MARK[step.status]} ", style),
-                                          (f"{phase:<10} ", "" if step.status == "done" else style),
-                                          (took, MUTED)))
-            if step.status == "done" and step.summary:
-                lines.append(Content.styled(f"    {step.summary}", MUTED))
-        lines += [Content.assemble(("child ", "$warning"), (f"{sha[:12]} ", "bold"), (phase, MUTED))
-                  for sha, phase in m.children.items()]
-        self.query_one("#pipeline", Static).update(Content("\n").join(lines))
-        self._render_phase_head(now)
 
-    def _render_phase_head(self, now: float) -> None:
-        head = self.query_one("#phase-head", Static)
-        head.display = self.tab != "all"
-        if self.tab == "all":
-            return
-        steps = [self.model.steps[p] for p in dict(TABS)[self.tab]]
-        starts = [s.started for s in steps if s.started is not None]
-        if not starts:
-            head.update(Content.assemble((self.tab, "bold"), (" · not started", MUTED)))
-            return
-        running = any(s.status == "running" for s in steps)
-        end = now if running else max(s.ended or now for s in steps if s.started is not None)
-        calls = sum(e.kind == "tool" for e in self.model.events_for(self.tab))
-        head.update(Content.assemble((self.tab, "bold"), (
-            f" · started {_mmss(min(starts) - self._t0)} · took {_mmss(end - min(starts))} · "
-            f"{calls} tool calls", MUTED)))
+    def _phase_fails(self, phase: str) -> int:
+        return sum(e.kind == "result" and e.is_error and e.phase == phase for e in self.model.events)
 
-    def _render_tabs(self) -> None:
-        tabs = []
+    def _render_strip(self) -> None:
         narrow = self.has_class("-narrow")
-        for i, (name, phases) in enumerate(TABS):
-            steps = [s for p, s in self.model.steps.items() if phases is None or p in phases]
-            mark = _mark(steps)
-            if name == self.tab:
-                tabs.append(Content.styled(f" {i} {name} {mark} ", "bold $text on $accent"))
-            else:
-                tabs.append(Content.assemble((f" {i}", MUTED), "" if narrow else f" {name}",
-                                             (f" {mark} ", _MARK_STYLE[mark])))
-        self.query_one("#tabs", Static).update(Content("").join(tabs))
+        steps = self.model.steps
+        for i, name in enumerate(["all", *PHASES]):
+            mark = _mark(list(steps.values())) if i == 0 else _STEP_MARK[steps[name].status]
+            on = name == (self.phase or "all")
+            fails = self._phase_fails(name) if i else 0
+            seg = self.query_one(f"#seg-{i}", Static)
+            seg.set_class(on, "-on")
+            seg.update(Content.assemble(
+                (f" {i}", "" if on else MUTED), "" if narrow and not on else f" {name}",
+                (f" {mark}", "" if on else _MARK_STYLE[mark]),
+                (f" ✗{fails}", "$error") if fails else "", " "))
 
     def _render_findings(self) -> None:
         m = self.model
@@ -297,6 +274,10 @@ class RunScreen(Screen):
                                      _bullets(f.open_hypotheses, "$warning", width)),
                                     ("IOCs", len(f.iocs), iocs)):
             lines += [Content(""), Content.assemble((title, "bold"), (f" ({count})", MUTED)), *items]
+        if m.children:
+            lines += [Content(""), Content.assemble(("Children", "bold"), (f" ({len(m.children)})", MUTED)),
+                      *[Content.assemble((" • ", MUTED), (f"{sha[:12]} ", "bold"), (phase, MUTED))
+                        for sha, phase in m.children.items()]]
         if m.status == "error":
             lines = [Content.styled(f"Error: {m.error}", "bold $error"), Content(""), *lines]
         self.query_one("#findings", Static).update(Content("\n").join(lines))
@@ -309,15 +290,14 @@ class RunScreen(Screen):
             self._feed_phase = None
             self._feed_time = ""
             await feed.remove_children()
-        phases = dict(TABS)[self.tab]
-        new = [e for e in self.model.events[self._shown:] if phases is None or e.phase in phases]
+        new = [e for e in self.model.events[self._shown:] if self.phase in (None, e.phase)]
         self._shown = len(self.model.events)
         if not new:
             return
         follow = feed.is_vertical_scroll_end
         widgets = []
         for e in new[-FEED_CAP:]:
-            if self.tab == "all" and e.phase != self._feed_phase:
+            if self.phase is None and e.phase != self._feed_phase:
                 widgets.append(Static(Content.assemble((e.phase, "bold $text-secondary"),
                                                        (" " + "─" * 300, MUTED)), classes="phase-rule"))
             self._feed_phase = e.phase
@@ -329,7 +309,7 @@ class RunScreen(Screen):
             feed.scroll_end(animate=False)
 
     def _event_widget(self, e: FeedEvent) -> Widget:
-        full_text = e.kind == "text" and self.tab != "all"
+        full_text = e.kind == "text" and self.phase is not None
         body = e.detail if full_text else e.text
         agent = (f"{e.agent} ", "italic $text-secondary") if e.agent not in ("main", "you") else ""
         if e.agent == "you":
@@ -352,7 +332,7 @@ class RunScreen(Screen):
             (f"{e.case} ", "bold $warning") if e.case else "",
             body,
         )
-        if self.tab == "all":
+        if self.phase is None:
             return Static(head, classes="line")
         if e.kind == "result":
             return Collapsible(Static(Text(e.detail)), title=head, collapsed=not self._expanded)
@@ -362,7 +342,7 @@ class RunScreen(Screen):
         return Static(Content.assemble(head, "\n", (e.detail, MUTED)))
 
     def check_action(self, action: str, parameters: tuple) -> bool | None:
-        if action == "tab":
+        if action in ("filter", "filter_step"):
             pending = self.bridge.pending
             return not (self._say.value or (pending and pending.kind == "question"))
         if action in ("home", "report"):
@@ -370,7 +350,7 @@ class RunScreen(Screen):
         if action == "stop":
             return self.model.status not in _ENDED
         if action == "toggle_results":
-            return self.tab != "all"
+            return self.phase is not None
         return True
 
     def action_scroll_feed(self, where: str) -> None:
@@ -381,9 +361,18 @@ class RunScreen(Screen):
         for box in self.query_one("#feed").query(Collapsible):
             box.collapsed = not self._expanded
 
-    def action_tab(self, index: int) -> None:
-        self.tab = TABS[index][0]
+    def action_filter(self, index: int) -> None:
+        self.phase = PHASES[index - 1] if index else None
         self._reset_feed = self._dirty = True
+
+    def action_filter_step(self, delta: int) -> None:
+        current = PHASES.index(self.phase) + 1 if self.phase else 0
+        self.action_filter(max(0, min(len(PHASES), current + delta)))
+
+    def on_click(self, event) -> None:
+        widget = event.widget
+        if widget is not None and widget.has_class("seg"):
+            self.action_filter(int(widget.id.removeprefix("seg-")))
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         text = event.value.strip()

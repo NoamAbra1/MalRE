@@ -334,37 +334,82 @@ def _prompt_then(*msgs):
     return script
 
 
-async def test_pipeline_marks_running_and_done_steps(tmp_cases):
+def _seg(screen, i):
+    return _text(screen.query_one(f"#seg-{i}", Static))
+
+
+async def test_strip_marks_running_done_and_pending_phases(tmp_cases):
     app, _ = _start(tmp_cases, _scripted(*_tool("1", "init_case"), *_tool("2", "triage")))
-    async with app.run_test() as pilot:
+    async with app.run_test(size=(160, 40)) as pilot:
         screen = await _open_run(pilot, lambda s: s.model.steps["triage"].status == "running")
-        body = _text(screen.query_one("#pipeline", Static))
-        assert "✓ init" in body and "● triage" in body and "○ report" in body
+        assert "init ✓" in _seg(screen, 1) and "triage ●" in _seg(screen, 2)
+        assert "report ○" in _seg(screen, 7)
 
 
-async def test_tab_5_shows_only_report_phase_events(tmp_cases):
+async def test_strip_counts_failed_calls_per_phase(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"),
+                                         *_tool("2", "pe_info", "boom", is_error=True)))
+    async with app.run_test(size=(160, 40)) as pilot:
+        screen = await _open_run(pilot, lambda s: "✗1" in _seg(s, 3))
+        assert "✗" not in _seg(screen, 2)
+
+
+async def test_digit_filters_to_one_phase(tmp_cases):
     app, _ = _start(tmp_cases, _scripted(
         *_tool("1", "triage"), *_tool("2", "write_report", "[/x] report written"), _done()))
     async with app.run_test() as pilot:
         screen = await _open_run(pilot, lambda s: s.model.status == "idle")
-        await pilot.press("5")
-        await _until(pilot, lambda: screen.query(Collapsible))
-        lines = _feed_lines(screen)
-        assert all("triage" not in line for line in lines)
-        assert any("write_report" in line for line in lines)
-        assert any("[/x] report written" in line for line in lines)
+        await pilot.press("7")
+        assert screen.phase == "report"
+        await _until(pilot, lambda: not screen._dirty and screen.query_one("#feed").children)
+        texts = [str(w.render()) for w in screen.query_one("#feed").children]
+        assert all("triage" not in t for t in texts)
+        await pilot.press("0")
+        assert screen.phase is None
 
 
-async def test_phase_tab_header_shows_start_duration_and_tool_calls(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_tool("1", "init_case"), *_tool("2", "triage"),
-                                         *_tool("3", "triage")))
+async def test_brackets_step_the_filter_and_clamp(tmp_cases):
+    app, _ = _start(tmp_cases)
     async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: s.model.steps["triage"].status == "running")
-        head = screen.query_one("#phase-head", Static)
-        assert not head.display
-        await pilot.press("1")
-        await _until(pilot, lambda: head.display and "tool calls" in _text(head))
-        assert _text(head) == "triage · started 0:00 · took 0:00 · 3 tool calls"
+        screen = await _open_run(pilot)
+        await pilot.press("]", "]")
+        assert screen.phase == "triage"
+        await pilot.press(*"[[[[[")
+        assert screen.phase is None and _say(screen).value == ""
+
+
+async def test_clicking_a_segment_filters(tmp_cases):
+    app, _ = _start(tmp_cases)
+    async with app.run_test(size=(160, 40)) as pilot:
+        screen = await _open_run(pilot)
+        await pilot.click("#seg-4")
+        assert screen.phase == "decompile"
+        await _until(pilot, lambda: _say(screen).has_focus)
+
+
+@pytest.mark.parametrize("width,names", [(80, False), (160, True)])
+async def test_narrow_strip_drops_names_except_selected(tmp_cases, width, names):
+    app, _ = _start(tmp_cases)
+    async with app.run_test(size=(width, 30)) as pilot:
+        screen = await _open_run(pilot)
+        await _until(pilot, lambda: ("decompile" in _seg(screen, 4)) is names)
+        assert "all" in _seg(screen, 0)
+
+
+async def test_findings_list_child_samples(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("9", "triage", sha="cd" * 32)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.model.children)
+        body = _text(screen.query_one("#findings", Static))
+        assert "Children (1)" in body and "cd" * 6 in body
+
+
+async def test_no_pipeline_tabs_or_phase_head(tmp_cases):
+    app, _ = _start(tmp_cases)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        assert not screen.query("#pipeline") and not screen.query("#tabs")
+        assert not screen.query("#phase-head")
 
 
 async def test_tab_0_shows_one_line_per_event(tmp_cases):
@@ -383,7 +428,7 @@ async def test_feed_marks_each_phase_start_with_a_divider_in_all_tab_only(tmp_ca
         screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 6)
         rules = screen.query_one("#feed").query(".phase-rule")
         assert [_text(r).split()[0] for r in rules] == ["triage", "indicators"]
-        await pilot.press("2")
+        await pilot.press("3")
         await _until(pilot, lambda: len(_feed_lines(screen)) == 4)
         assert not screen.query_one("#feed").query(".phase-rule")
 
@@ -393,7 +438,7 @@ async def test_phase_tab_shows_tool_args_json_only_when_line_was_cut(tmp_cases, 
     app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", **args)))
     async with app.run_test() as pilot:
         screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 2)
-        await pilot.press("1")
+        await pilot.press("2")
         await _until(pilot, lambda: screen.query(Collapsible))
         tool_line = next(line for line in _feed_lines(screen) if "triage sha256=" in line)
         assert ('"sha256"' in tool_line) == shows_json
@@ -420,15 +465,6 @@ async def test_feed_shows_time_only_on_calls_when_it_changes(tmp_cases):
         screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 4)
         assert [line.lstrip().startswith("0:00") for line in _feed_lines(screen)] == [
             True, False, False, False]
-
-
-@pytest.mark.parametrize("width,names", [(80, False), (160, True)])
-async def test_narrow_tabs_drop_names_except_the_selected_one(tmp_cases, width, names):
-    app, _ = _start(tmp_cases)
-    async with app.run_test(size=(width, 30)) as pilot:
-        screen = await _open_run(pilot)
-        await _until(pilot, lambda: ("decompile" in _text(screen.query_one("#tabs"))) is names)
-        assert "all" in _text(screen.query_one("#tabs"))
 
 
 @pytest.mark.parametrize("label,cls", [("MALICIOUS", "-malicious"), ("evil class", None)])
@@ -513,14 +549,14 @@ async def test_feed_stays_at_bottom_when_prompt_banner_opens(tmp_cases):
         await _until(pilot, lambda: feed.scroll_y == feed.max_scroll_y)
 
 
-async def test_tab_keys_work_while_permission_prompt_pending(tmp_cases):
+async def test_filter_keys_work_while_permission_prompt_pending(tmp_cases):
     app, sessions = _start(tmp_cases, _ask_permission())
     async with app.run_test() as pilot:
         screen = await _open_run(pilot, lambda s: _say(s).placeholder == PERMISSION)
-        await pilot.press("3")
-        assert screen.tab == "decompile" and _say(screen).value == ""
+        await pilot.press("4")
+        assert screen.phase == "decompile" and _say(screen).value == ""
         await pilot.press("0")
-        assert screen.tab == "all" and screen.bridge.pending is not None
+        assert screen.phase is None and screen.bridge.pending is not None
 
 
 async def test_prompt_stashes_draft_and_restores_it_after_answer(tmp_cases):
@@ -560,7 +596,7 @@ async def test_question_prompt_number_answers(tmp_cases):
         await pilot.press("2", "enter")
         await _until(pilot, lambda: sessions[0].result is not None)
         assert sessions[0].result.updated_input["answers"] == {"Which path?": "beta"}
-        assert screen.tab == "all"
+        assert screen.phase is None
 
 
 @pytest.mark.parametrize("questions", [["not a dict"], [{"question": "Q", "options": ["x", 3]}],
@@ -585,7 +621,7 @@ async def test_typing_sends_steering_message_without_focusing(tmp_cases, message
         await pilot.press(*message, "enter")
         await _until(pilot, lambda: sessions[0].calls)
         assert sessions[0].calls == [("send", message)]
-        assert pilot.app.screen is screen and screen.tab == "all" and pilot.app.return_code is None
+        assert pilot.app.screen is screen and screen.phase is None and pilot.app.return_code is None
         assert _say(screen).value == ""
 
 
@@ -674,15 +710,15 @@ async def test_findings_show_verdict_at_idle(tmp_cases):
             assert needle in body
 
 
-async def test_digit_switches_tab_only_while_say_is_empty(tmp_cases):
+async def test_digit_switches_filter_only_while_say_is_empty(tmp_cases):
     app, _ = _start(tmp_cases)
     async with app.run_test() as pilot:
         screen = await _open_run(pilot)
         await pilot.press("a", "1")
-        assert _say(screen).value == "a1" and screen.tab == "all"
+        assert _say(screen).value == "a1" and screen.phase is None
         _say(screen).value = ""
-        await pilot.press("3")
-        assert _say(screen).value == "" and screen.tab == "decompile"
+        await pilot.press("4")
+        assert _say(screen).value == "" and screen.phase == "decompile"
 
 
 async def test_footer_shows_new_keys_after_run(tmp_cases):
@@ -843,19 +879,6 @@ async def test_state_result_shows_summary_line_in_feed(tmp_cases):
         assert _feed_lines(screen)[1].endswith("→ state saved: 2 alerts, 3 IOCs, 1 open hypotheses")
 
 
-async def test_pipeline_init_shows_case_name_and_summaries_stay_one_line(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_init_case(NEW), *_tool("1", "triage", "y" * 100),
-                                         *_tool("2", "extract_strings")))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: "● indicators" in _text(s.query_one("#pipeline")))
-        lines = _visual_lines(screen.query_one("#pipeline"))
-        init_at = next(i for i, line in enumerate(lines) if "✓ init" in line)
-        assert lines[init_at + 1] == NEW
-        assert "✓ triage" in lines[init_at + 2]
-        assert lines[init_at + 3].endswith("…") and "yyy" in lines[init_at + 3]
-        assert lines[init_at + 4].startswith("● indicators")
-
-
 async def test_page_keys_scroll_feed_while_say_keeps_focus(tmp_cases):
     msgs = [AssistantMessage([TextBlock(f"event {i}")], "m") for i in range(200)]
     app, _ = _start(tmp_cases, _scripted(*msgs))
@@ -878,7 +901,7 @@ async def test_ctrl_e_expands_and_collapses_all_results_in_phase_tab(tmp_cases):
     app, _ = _start(tmp_cases, _scripted(*_tool("1", "write_report"), *_tool("2", "pull_report")))
     async with app.run_test() as pilot:
         screen = await _open_run(pilot)
-        await pilot.press("5")
+        await pilot.press("7")
         await _until(pilot, lambda: len(screen.query(Collapsible)) == 2)
         await pilot.press("ctrl+e")
         assert not any(c.collapsed for c in screen.query(Collapsible))
@@ -948,7 +971,7 @@ async def test_phase_tab_shows_agent_text_once(tmp_cases):
                                          AssistantMessage([TextBlock("packed\nwith UPX")], "m")))
     async with app.run_test() as pilot:
         screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 3)
-        await pilot.press("1")
+        await pilot.press("2")
         await _until(pilot, lambda: any("packed\nwith UPX" in line for line in _feed_lines(screen)))
         text_line = next(line for line in _feed_lines(screen) if "packed" in line)
         assert text_line.count("packed") == 1
