@@ -309,7 +309,14 @@ async def _open_run(pilot, ready=lambda screen: True):
     await _until(pilot, lambda: isinstance(pilot.app.screen, RunScreen))
     screen = pilot.app.screen
     await _until(pilot, lambda: _top(screen) and not screen._dirty and ready(screen))
+    await _settle(pilot)
     return screen
+
+
+async def _settle(pilot):
+    # _dirty clears when a render starts; its mount, follow and scroll land a frame or two later
+    await pilot.pause()
+    await pilot.pause()
 
 
 def _cells(screen):
@@ -865,7 +872,8 @@ async def test_footer_shows_feed_keys(tmp_cases):
     async with app.run_test() as pilot:
         screen = await _open_run(pilot)
         shown = {k for k, b in screen.active_bindings.items() if b.binding.show}
-        assert {"0", "pageup", "ctrl+e"} <= shown and "pagedown" not in shown
+        assert {"0", "up", "ctrl+n", "ctrl+e", "ctrl+y", "pageup"} <= shown
+        assert not {"1", "pagedown", "down", "right_square_bracket"} & shown
 
 
 async def test_home_case_list_refreshes_after_returning(tmp_cases):
@@ -1157,10 +1165,14 @@ async def test_new_cells_follow_only_when_on_last(tmp_cases):
     async with app.run_test() as pilot:
         screen = await _open_run(pilot, lambda s: len(_cells(s)) == 2 and s.selected is _cells(s)[-1])
         await pilot.press("up")
+        await _until(pilot, lambda: screen.selected is _cells(screen)[0])
+        await _settle(pilot)
         gates[0].set()
         await _until(pilot, lambda: len(_cells(screen)) == 3)
         assert screen.selected is _cells(screen)[0]
         await pilot.press(*["down"] * 5)
+        await _until(pilot, lambda: screen.selected is _cells(screen)[-1])
+        await _settle(pilot)
         gates[1].set()
         await _until(pilot, lambda: len(_cells(screen)) == 4)
         assert screen.selected is _cells(screen)[-1]
@@ -1205,8 +1217,9 @@ async def test_rail_marks_failed_you_and_selected_rows(tmp_cases):
     async with app.run_test() as pilot:
         screen = await _open_run(pilot, lambda s: len(_cells(s)) == 3 and _cells(s)[-1].result)
         await pilot.press(*"hi", "enter")
-        await _until(pilot, lambda: len(_cells(screen)) == 4 and not screen._dirty)
-        assert screen.query_one(Rail)._marks == [None, "failed", None, "selected"]
+        rail = screen.query_one(Rail)
+        await _until(pilot, lambda: len(rail._marks) == 4)
+        assert rail._marks == [None, "failed", None, "selected"]
 
 
 @pytest.mark.parametrize("i,n,height,row", [(0, 5, 9, 0), (4, 5, 9, 8), (2, 5, 9, 4), (0, 1, 9, 0)])

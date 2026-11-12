@@ -43,50 +43,61 @@ when the hash is valid.
 ## Run screen
 
 ```
- case 014 · 3f2a9c1b7d4e ·  RUNNING  · step 4/7 · now: ghidra_decompile 0:42      elapsed 6:10
-┌ Pipeline ──────┐┌ 0 all ● 1 triage ✓ 2 indicators ✓ 3 decompile ● ... ┐┌ Findings ────────┐
-│ ✓ init    0:04 ││ ───── decompile ─────                                ││ Verdict          │
-│ ✓ triage  1:12 ││ 12:03  ghidra_decompile  {"sha256": ...}             ││ Alerts           │
-│ ✓ indic.  2:30 ││   → 412 functions                                    ││ Hypotheses       │
-│ ● decomp. 0:42 ││ │ The loader decrypts a second stage...              ││ IOCs             │
-│ ○ payloads     ││                                                      ││                  │
-└────────────────┘└──────────────────────────────────────────────────────┘└──────────────────┘
- > type to steer the run
+ case 014 · 3f2a9c1b7d4e ·  RUNNING  · step 4/7 · now: ghidra_decompile 0:42       elapsed 6:10
+┌ Activity ─────────────────────────────────────────────────────────────┐┌ Findings ────────┐
+│ 0 all ● 1 init ✓ 2 triage ✓ 3 indicators ✓ ✗1 4 decompile ● 5 ...    ││ Verdict: pending │
+│ ── ✓ indicators 2:30 · 2 yara matches ✗1 ─────────────────────────   ▐││ Alerts (2)       │
+│ ╭ [7] capa_yara_scan sha256=3f2a9c1b7d4e ─────────── 0:25 · 60.0s ✗ ╮ ││ Hypotheses       │
+│ │ capa: timed out after 60s                                         │ ││ IOCs (3)         │
+│ ╰───────────────────────────────────────────────────────────────────╯ ││ Children (0)     │
+│ ▎ capa timed out; the YARA hits are enough to move on.                ▐││                  │
+│ ── ● decompile 0:42 ──────────────────────────────────────────────    ││                  │
+│ ╭ [*] decompiler ghidra_decompile fn=FUN_140039a70 ────────── 1:42 ● ╮▐││                  │
+│ │ ⠋ running 0:42                                                    │ ││                  │
+└───────────────────────────────────────────────────────────────────────┘└──────────────────┘
+ › type to steer the run
 ```
 
 - **Top bar:** the case and sample, a status badge, the step out of seven, and what the agent
   is doing now (the open tool or subagent and how long it has been running, or `thinking`).
   Total elapsed time is on the right.
-- **Pipeline (left):** one line per step (init, triage, indicators, decompile, payloads,
-  verdict, report) with its status and time, plus any child payloads.
-- **Feed (middle):** tab `0` shows everything, with a divider where each phase begins. Tabs
-  `1`-`5` show one phase each.
-- **Findings (right):** verdict, alerts, open hypotheses and IOCs. The border takes the
-  verdict's color.
+- **Phase strip (top of Activity):** `all` plus the seven phases (init, triage, indicators,
+  decompile, payloads, verdict, report), each with its status and a red `✗N` when calls in it
+  failed. Click a phase, press its number `0`-`7`, or step with `[` and `]` to show only that
+  phase.
+- **Feed:** one cell per tool call, from the call to its result (see below), the agent's notes
+  between them, and a divider where each phase begins with its status, time and summary.
+- **Rail (right edge of the feed):** a map of the whole feed: red marks failed calls, yellow
+  your messages, blue the running call, white the selected cell. Click a mark to jump to it.
+- **Findings (right):** verdict, alerts, open hypotheses, IOCs and child samples. The border
+  takes the verdict's color.
 
 ### Reading the feed
 
-| Row | Meaning |
+| Element | Meaning |
 |---|---|
-| `●` `✓` `✗` `○` | running, done, failed, not started (steps and tabs) |
-| `│ text` | the agent's own narration |
-| `12:03  tool_name  {args}` | a tool call; the time shows only when it changes |
-| `  → summary` | a tool result |
-| `  ✗ error` | a failed tool result |
-| `you: text` | a message you sent |
+| `[7] tool_name args` (cell title) | call number in this run, the tool and its arguments; `[*]` while it runs |
+| `0:25 · 60.0s ✓` (cell title, right) | when it started, how long it took, and whether it succeeded (`✗` failed, `●` running) |
+| cell body | the first 4 lines of the result, then `▸ N more lines` |
+| red border | a failed call; dashed blue border: still running |
+| `▎ text` | the agent's own notes (a subagent's name comes first) |
+| `you › text` | a message you sent |
 
-In a phase tab, a tool call whose one-line form was cut short shows its full arguments
-below it, and `ctrl+e` expands or collapses the results.
+One cell is selected (highlighted border). Move it with `↑` / `↓` or by clicking a cell.
+Press `Enter` on an empty input, or click the cell's title, to expand it to the full result
+(and the full arguments when they were cut short). `ctrl+e` expands or collapses every cell,
+`ctrl+n` jumps to the next failed call, and `ctrl+y` copies the selected cell's output. The
+feed follows new activity while the last cell is selected.
 
 ### Steering and prompts
 
 Type in the input line and press `Enter` to send the agent a message mid-run; it shows in
-the feed as `you: ...`. While the input is empty, a digit switches tabs, so a message cannot
-start with a digit.
+the feed as `you › ...`. While the input is empty, a digit, `[` or `]` switches the phase
+filter, so a message cannot start with one of them.
 
 When the agent needs your permission (for example for `extract_child` or `upx_unpack`), a
 yellow box opens above the input with the tool and its full input. Type `y` or `n` and press
-`Enter`. Tabs still switch while it is open, so you can inspect the call first. When the agent
+`Enter`. The phase filter and cell keys still work while it is open, so you can inspect the call first. When the agent
 asks a question, the box shows numbered options: type the number (or your own answer) and
 press `Enter`.
 
@@ -104,9 +115,14 @@ Links in the report are never opened.
 | Key | Where | Action |
 |---|---|---|
 | `Enter` | home | start a run, or open the selected case |
-| `0`-`5` | run | switch tab: all, triage, indicators, decompile, payloads, report (input empty, no question pending) |
+| `0`-`7`, `[` / `]` | run | filter the feed: all, or one phase (input empty, no question pending) |
+| `↑` / `↓` | run | select the previous / next cell |
+| `Enter` on an empty input | run | expand or collapse the selected cell |
+| `ctrl+e` | run | expand or collapse every cell |
+| `ctrl+n` | run | select the next failed call (wraps) |
+| `ctrl+y` | run | copy the selected cell's output |
 | `pgup` / `pgdn`, `ctrl+home` / `ctrl+end` | run | scroll the feed |
-| `ctrl+e` | run, phase tabs | expand or collapse tool results |
+| mouse | run | click a phase to filter, a cell to select it, its title to expand it, a rail mark to jump |
 | `Esc` | run | stop the run while it is running |
 | `ctrl+r` | run, after it ends | open the case screen for this run |
 | `ctrl+b` | run, after it ends | back to home |
