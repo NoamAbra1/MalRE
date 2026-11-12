@@ -1276,3 +1276,13 @@ async def test_feed_subtitle_counts_calls_in_current_filter(tmp_cases):
         await _until(pilot, lambda: _plain(middle.border_subtitle) == "3 calls")
         await pilot.press("2")
         await _until(pilot, lambda: _plain(middle.border_subtitle) == "2 calls")
+
+
+async def test_report_heading_levels_have_distinct_colors(tmp_cases):
+    (tmp_cases / NEW / "REPORT.md").write_text("# Top\n\n## Section\n\n### Sub\n\ntext\n", encoding="utf-8")
+    async with _app(tmp_cases).run_test() as pilot:
+        screen = await _open_case(pilot, 0)
+        md = screen.query_one(Markdown)
+        await _until(pilot, lambda: md.query("MarkdownH3"))
+        colors = [md.query_one(f"MarkdownH{n}").styles.color for n in (1, 2, 3)]
+        assert len(set(colors)) == 3

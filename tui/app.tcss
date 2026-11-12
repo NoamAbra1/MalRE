@@ -190,3 +190,11 @@ RunScreen.-narrow #findings {
     width: 1;
     height: 1fr;
 }
+
+CaseScreen MarkdownH2 {
+    color: $success;
+}
+
+CaseScreen MarkdownH3 {
+    color: $foreground;
+}
