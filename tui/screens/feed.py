@@ -69,7 +69,8 @@ class Cell(Static):
 
     def tick(self, now: float, ended: bool) -> None:
         if self.first.kind == "tool" and self.result is None:
-            self._now, self._ended = now, ended
+            # a call that outlived its run never resolves, even if the conversation continues
+            self._now, self._ended = now, self._ended or ended
             self._paint()
 
     def copy_text(self) -> str:

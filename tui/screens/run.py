@@ -78,7 +78,7 @@ def _bullets(items: list[str], style: str, width: int) -> list[Content]:
 class _SayInput(Input):
     def check_consume_key(self, key: str, character: str | None) -> bool:
         # Textual hides bindings for keys the focused Input consumes; RunScreen.check_action
-        # hands a digit back to the input when it is being typed rather than used as a tab key.
+        # hands a digit back to the input when it is being typed rather than used as a filter key.
         return super().check_consume_key(key, character) and not (
             (character or "").isdigit() or character in ("[", "]"))
 
@@ -249,6 +249,8 @@ class RunScreen(Screen):
         return sum(e.kind == "result" and e.is_error and e.phase == phase for e in self.model.events)
 
     def _render_strip(self) -> None:
+        calls = sum(e.kind == "tool" and self.phase in (None, e.phase) for e in self.model.events)
+        self.query_one("#middle").border_subtitle = f"{calls} call{'' if calls == 1 else 's'}"
         narrow = self.has_class("-narrow")
         steps = self.model.steps
         for i, name in enumerate(["all", *PHASES]):

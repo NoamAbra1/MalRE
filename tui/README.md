@@ -47,14 +47,14 @@ when the hash is valid.
 ┌ Activity ─────────────────────────────────────────────────────────────┐┌ Findings ────────┐
 │ 0 all ● 1 init ✓ 2 triage ✓ 3 indicators ✓ ✗1 4 decompile ● 5 ...    ││ Verdict: pending │
 │ ── ✓ indicators 2:30 · 2 yara matches ✗1 ─────────────────────────   ▐││ Alerts (2)       │
-│ ╭ [7] capa_yara_scan sha256=3f2a9c1b7d4e ─────────── 0:25 · 60.0s ✗ ╮ ││ Hypotheses       │
+│ ╭ [7] capa_yara_scan sha256=3f2a9c1b7d4e ───────────────────────────╮ ││ Hypotheses       │
 │ │ capa: timed out after 60s                                         │ ││ IOCs (3)         │
-│ ╰───────────────────────────────────────────────────────────────────╯ ││ Children (0)     │
+│ ╰────────────────────────────────────────────────── 0:25 · 60.0s ✗ ─╯ ││                  │
 │ ▎ capa timed out; the YARA hits are enough to move on.                ▐││                  │
 │ ── ● decompile 0:42 ──────────────────────────────────────────────    ││                  │
-│ ╭ [*] decompiler ghidra_decompile fn=FUN_140039a70 ────────── 1:42 ● ╮▐││                  │
+│ ╭ [*] decompiler ghidra_decompile fn=FUN_140039a70 ─────────────────╮▐││                  │
 │ │ ⠋ running 0:42                                                    │ ││                  │
-└───────────────────────────────────────────────────────────────────────┘└──────────────────┘
+└────────────────────────────────────────────────────────────── 9 calls ┘└──────────────────┘
  › type to steer the run
 ```
 
@@ -66,7 +66,8 @@ when the hash is valid.
   failed. Click a phase, press its number `0`-`7`, or step with `[` and `]` to show only that
   phase.
 - **Feed:** one cell per tool call, from the call to its result (see below), the agent's notes
-  between them, and a divider where each phase begins with its status, time and summary.
+  between them, and a divider where each phase begins with its status, time and summary. The
+  Activity border counts the calls in view.
 - **Rail (right edge of the feed):** a map of the whole feed: red marks failed calls, yellow
   your messages, blue the running call, white the selected cell. Click a mark to jump to it.
 - **Findings (right):** verdict, alerts, open hypotheses, IOCs and child samples. The border
@@ -77,7 +78,7 @@ when the hash is valid.
 | Element | Meaning |
 |---|---|
 | `[7] tool_name args` (cell title) | call number in this run, the tool and its arguments; `[*]` while it runs |
-| `0:25 · 60.0s ✓` (cell title, right) | when it started, how long it took, and whether it succeeded (`✗` failed, `●` running) |
+| `0:25 · 60.0s ✓` (cell bottom border, right) | when it started, how long it took, and whether it succeeded (`✗` failed, `●` running) |
 | cell body | the first 4 lines of the result, then `▸ N more lines` |
 | red border | a failed call; dashed blue border: still running |
 | `▎ text` | the agent's own notes (a subagent's name comes first) |

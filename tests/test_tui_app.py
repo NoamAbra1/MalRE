@@ -1238,3 +1238,41 @@ async def test_clicking_rail_mark_selects_that_cell(tmp_cases):
         await pilot.click(rail, offset=(0, Rail.row_for(5, 21, rail.size.height)))
         assert screen.selected is _cells(screen)[5]
         await _until(pilot, lambda: _say(screen).has_focus)
+
+
+async def test_resumed_run_keeps_a_dead_call_ended(tmp_cases):
+    gate, script = _gated(_tool("1", "triage")[0])
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s))
+        cell = _cells(screen)[0]
+        await pilot.press("escape")
+        await _until(pilot, lambda: "no result" in _text(cell))
+        await pilot.press(*"go on", "enter")
+        await _until(pilot, lambda: screen.model.status == "running")
+        await pilot.pause(1.2)
+        assert "no result" in _text(cell) and not cell.has_class("-running")
+        assert _title(cell).startswith("[1]")
+
+
+async def test_error_while_call_pending_freezes_it(tmp_cases):
+    async def script(s):
+        s.feed(_tool("1", "triage")[0])
+        s.model.fail("CLI crashed")
+        s.on_update()
+
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s) and s.model.status == "error")
+        await _until(pilot, lambda: "no result" in _text(_cells(screen)[0]))
+        assert not _cells(screen)[0].has_class("-running")
+
+
+async def test_feed_subtitle_counts_calls_in_current_filter(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_calls(False, False), *_tool("9", "extract_strings")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 3)
+        middle = screen.query_one("#middle")
+        await _until(pilot, lambda: _plain(middle.border_subtitle) == "3 calls")
+        await pilot.press("2")
+        await _until(pilot, lambda: _plain(middle.border_subtitle) == "2 calls")
