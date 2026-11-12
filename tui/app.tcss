@@ -196,5 +196,5 @@ CaseScreen MarkdownH2 {
 }
 
 CaseScreen MarkdownH3 {
-    color: $foreground;
+    color: $primary-lighten-3;
 }
