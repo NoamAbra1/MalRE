@@ -14,10 +14,12 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
-from textual.widgets import Collapsible, DataTable, Input, Markdown, Static
+from textual.content import Content
+from textual.widgets import DataTable, Input, Markdown, Static
 
 from core.runner.state import AnalysisState
 from tui.screens import run as run_module
+from tui.screens.feed import Cell, Divider
 from tui.app import AnalyzerApp, CaseScreen, HomeScreen, RunScreen, normalize_hash
 
 pytestmark = pytest.mark.anyio
@@ -310,9 +312,24 @@ async def _open_run(pilot, ready=lambda screen: True):
     return screen
 
 
+def _cells(screen):
+    return list(screen.query_one("#feed").query(Cell))
+
+
+def _plain(markup):
+    return Content.from_markup(markup or "").plain
+
+
+def _title(cell):
+    return _plain(cell.border_title)
+
+
+def _cell_text(cell):
+    return f"{_title(cell)} | {_plain(cell.border_subtitle)} | {_text(cell)}"
+
+
 def _feed_lines(screen):
-    return [str(w.title) if isinstance(w, Collapsible) else _text(w)
-            for w in screen.query_one("#feed").children if not w.has_class("phase-rule")]
+    return [_cell_text(c) for c in _cells(screen)]
 
 
 def _scripted(*msgs):
@@ -361,9 +378,9 @@ async def test_digit_filters_to_one_phase(tmp_cases):
         screen = await _open_run(pilot, lambda s: s.model.status == "idle")
         await pilot.press("7")
         assert screen.phase == "report"
-        await _until(pilot, lambda: not screen._dirty and screen.query_one("#feed").children)
-        texts = [str(w.render()) for w in screen.query_one("#feed").children]
-        assert all("triage" not in t for t in texts)
+        await _until(pilot, lambda: len(_cells(screen)) == 1)
+        assert _title(_cells(screen)[0]).startswith("[2] write_report")
+        assert not screen.query_one("#feed").query(Divider)
         await pilot.press("0")
         assert screen.phase is None
 
@@ -412,59 +429,12 @@ async def test_no_pipeline_tabs_or_phase_head(tmp_cases):
         assert not screen.query("#phase-head")
 
 
-async def test_tab_0_shows_one_line_per_event(tmp_cases):
-    app, sessions = _start(tmp_cases, _scripted(
-        AssistantMessage([TextBlock("looking\nclosely")], "m"), *_tool("1", "triage")))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 3)
-        assert len(sessions[0].model.events) == 3
-        assert all("\n" not in line for line in _feed_lines(screen))
-
-
-async def test_feed_marks_each_phase_start_with_a_divider_in_all_tab_only(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"), *_tool("2", "extract_strings"),
-                                         *_tool("3", "pe_info")))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 6)
-        rules = screen.query_one("#feed").query(".phase-rule")
-        assert [_text(r).split()[0] for r in rules] == ["triage", "indicators"]
-        await pilot.press("3")
-        await _until(pilot, lambda: len(_feed_lines(screen)) == 4)
-        assert not screen.query_one("#feed").query(".phase-rule")
-
-
-@pytest.mark.parametrize("args,shows_json", [({}, False), ({"note": "z" * 200}, True)])
-async def test_phase_tab_shows_tool_args_json_only_when_line_was_cut(tmp_cases, args, shows_json):
-    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", **args)))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 2)
-        await pilot.press("2")
-        await _until(pilot, lambda: screen.query(Collapsible))
-        tool_line = next(line for line in _feed_lines(screen) if "triage sha256=" in line)
-        assert ('"sha256"' in tool_line) == shows_json
-
-
 async def test_finished_run_says_done_and_points_to_report(tmp_cases):
     app, _ = _start(tmp_cases, _scripted(_done()))
     async with app.run_test() as pilot:
         screen = await _open_run(pilot, lambda s: s.model.status == "idle")
         assert "DONE" in _top(screen) and "now:" not in _top(screen)
         assert _say(screen).placeholder == run_module.FINISHED.format("done")
-
-
-async def test_feed_marks_failed_result_with_cross(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_tool("1", "pe_info", "boom", is_error=True)))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 2)
-        assert _feed_lines(screen)[1].strip().endswith("✗ boom")
-
-
-async def test_feed_shows_time_only_on_calls_when_it_changes(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"), *_tool("2", "triage")))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 4)
-        assert [line.lstrip().startswith("0:00") for line in _feed_lines(screen)] == [
-            True, False, False, False]
 
 
 @pytest.mark.parametrize("label,cls", [("MALICIOUS", "-malicious"), ("evil class", None)])
@@ -825,7 +795,7 @@ async def test_event_burst_renders_far_fewer_times_than_events(tmp_cases, monkey
         screen = await _open_run(pilot, lambda s: (lines := _feed_lines(s))
                                  and "event 999" in lines[-1])
         assert len(sessions[0].model.events) == 1000
-        assert len(_feed_lines(screen)) == 500
+        assert len(screen.query_one("#feed").children) == 500
         assert 0 < len(renders) < 20
 
 
@@ -872,13 +842,6 @@ async def test_findings_cap_iocs_and_count_the_rest(tmp_cases):
         assert "http://c2.example/8" not in body and "+4 more in report" in body
 
 
-async def test_state_result_shows_summary_line_in_feed(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_rich_state()))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 2)
-        assert _feed_lines(screen)[1].endswith("→ state saved: 2 alerts, 3 IOCs, 1 open hypotheses")
-
-
 async def test_page_keys_scroll_feed_while_say_keeps_focus(tmp_cases):
     msgs = [AssistantMessage([TextBlock(f"event {i}")], "m") for i in range(200)]
     app, _ = _start(tmp_cases, _scripted(*msgs))
@@ -897,28 +860,12 @@ async def test_page_keys_scroll_feed_while_say_keeps_focus(tmp_cases):
         assert _say(screen).has_focus
 
 
-async def test_ctrl_e_expands_and_collapses_all_results_in_phase_tab(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_tool("1", "write_report"), *_tool("2", "pull_report")))
-    async with app.run_test() as pilot:
-        screen = await _open_run(pilot)
-        await pilot.press("7")
-        await _until(pilot, lambda: len(screen.query(Collapsible)) == 2)
-        await pilot.press("ctrl+e")
-        assert not any(c.collapsed for c in screen.query(Collapsible))
-        await pilot.press("ctrl+e")
-        assert all(c.collapsed for c in screen.query(Collapsible))
-        assert _say(screen).has_focus
-
-
 async def test_footer_shows_feed_keys(tmp_cases):
     app, _ = _start(tmp_cases)
     async with app.run_test() as pilot:
         screen = await _open_run(pilot)
         shown = {k for k, b in screen.active_bindings.items() if b.binding.show}
-        assert {"0", "pageup"} <= shown and not {"pagedown", "ctrl+e"} & shown
-        await pilot.press("1")
-        await _until(pilot, lambda: "ctrl+e" in {k for k, b in screen.active_bindings.items()
-                                                 if b.binding.show})
+        assert {"0", "pageup", "ctrl+e"} <= shown and "pagedown" not in shown
 
 
 async def test_home_case_list_refreshes_after_returning(tmp_cases):
@@ -957,30 +904,175 @@ async def test_case_screen_strips_control_characters(tmp_cases, evil):
         assert "PWNED" in shown[0] or "ZXZpbA" in shown[0]
 
 
-async def test_all_view_long_line_is_one_trimmed_line(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(AssistantMessage([TextBlock("word " * 40)], "m")))
+async def test_call_and_result_share_one_cell(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", "line1\nline2")))
     async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 1)
-        line = screen.query_one("#feed").query(".line").first()
-        await _until(pilot, lambda: line.outer_size.height == 1)
-        assert _visual_lines(line)[0].endswith("…")
+        screen = await _open_run(pilot, lambda s: _cells(s) and _cells(s)[0].result)
+        (cell,) = _cells(screen)
+        assert _title(cell).startswith("[1] triage sha256=")
+        assert "line1" in _text(cell) and "line2" in _text(cell)
+        assert _plain(cell.border_subtitle).endswith("✓")
 
 
-async def test_phase_tab_shows_agent_text_once(tmp_cases):
-    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"),
-                                         AssistantMessage([TextBlock("packed\nwith UPX")], "m")))
+async def test_call_numbers_are_global_across_filters(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage"), *_tool("2", "extract_strings"),
+                                         *_tool("3", "pe_info")))
     async with app.run_test() as pilot:
-        screen = await _open_run(pilot, lambda s: len(_feed_lines(s)) == 3)
-        await pilot.press("2")
-        await _until(pilot, lambda: any("packed\nwith UPX" in line for line in _feed_lines(screen)))
-        text_line = next(line for line in _feed_lines(screen) if "packed" in line)
-        assert text_line.count("packed") == 1
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 3)
+        await pilot.press("3")
+        await _until(pilot, lambda: len(_cells(screen)) == 2 and not screen._dirty)
+        titles = [_title(c) for c in _cells(screen)]
+        assert titles[0].startswith("[2] extract_strings") and titles[1].startswith("[3] pe_info")
 
 
-async def test_steering_message_appears_in_feed(tmp_cases):
-    app, sessions = _start(tmp_cases)
+async def test_failed_call_cell_has_cross_and_failed_class(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "pe_info", "boom", is_error=True)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s) and _cells(s)[0].result)
+        (cell,) = _cells(screen)
+        assert cell.has_class("-failed") and _plain(cell.border_subtitle).endswith("✗")
+        assert "boom" in _text(cell)
+
+
+def _gated(*first, then=()):
+    gate = asyncio.Event()
+
+    async def script(s):
+        s.feed(*first)
+        await gate.wait()
+        s.feed(*then)
+    return gate, script
+
+
+async def test_running_call_shows_spinner_then_result(tmp_cases):
+    call, result = _tool("1", "triage", "done")
+    gate, script = _gated(call, then=[result])
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s))
+        (cell,) = _cells(screen)
+        assert cell.has_class("-running") and _title(cell).startswith("[*]")
+        assert "running" in _text(cell)
+        gate.set()
+        await _until(pilot, lambda: cell.result is not None)
+        assert _cells(screen) == [cell] and not cell.has_class("-running")
+        assert _title(cell).startswith("[1]") and "done" in _text(cell)
+
+
+async def test_stopped_run_freezes_pending_call(tmp_cases):
+    gate, script = _gated(_tool("1", "triage")[0])
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s))
+        await pilot.press("escape")
+        (cell,) = _cells(screen)
+        await _until(pilot, lambda: "no result" in _text(cell))
+        assert not cell.has_class("-running")
+
+
+TEN = "\n".join(f"r{i}" for i in range(10))
+
+
+async def test_long_result_previews_four_lines_and_expands(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", TEN)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s) and _cells(s)[0].result)
+        (cell,) = _cells(screen)
+        assert "r3" in _text(cell) and "r4" not in _text(cell) and "▸ 6 more lines" in _text(cell)
+        await pilot.press("ctrl+e")
+        assert "r9" in _text(cell)
+        await pilot.press("ctrl+e")
+        assert "r9" not in _text(cell)
+
+
+@pytest.mark.parametrize("args,shows_json", [({}, False), ({"note": "z" * 200}, True)])
+async def test_args_json_shows_only_when_line_was_cut(tmp_cases, args, shows_json):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", **args)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s) and _cells(s)[0].result)
+        await pilot.press("ctrl+e")
+        assert ('"sha256"' in _text(_cells(screen)[0])) == shows_json
+
+
+async def test_expand_all_applies_to_cells_arriving_later(tmp_cases):
+    gate, script = _gated(then=_tool("1", "triage", TEN))
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot)
+        await pilot.press("ctrl+e")
+        gate.set()
+        await _until(pilot, lambda: _cells(screen) and _cells(screen)[0].result)
+        assert "r9" in _text(_cells(screen)[0])
+
+
+async def test_agent_text_is_a_note_with_full_text(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(AssistantMessage([TextBlock("word " * 40 + "\nsecond line")], "m")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s))
+        (cell,) = _cells(screen)
+        assert cell.has_class("-note") and "second line" in _text(cell)
+        await _until(pilot, lambda: cell.outer_size.height > 1)
+        assert not any(line.endswith("…") for line in _visual_lines(cell))
+
+
+async def test_steering_message_is_a_you_note(tmp_cases):
+    app, _ = _start(tmp_cases)
     async with app.run_test() as pilot:
         screen = await _open_run(pilot)
         await pilot.press(*"check overlay", "enter")
-        await _until(pilot, lambda: _feed_lines(screen))
-        assert _feed_lines(screen)[-1].endswith("you: check overlay")
+        await _until(pilot, lambda: _cells(screen))
+        assert _cells(screen)[-1].has_class("-you")
+        assert _text(_cells(screen)[-1]) == "you › check overlay"
+
+
+async def test_state_result_body_shows_summary_line(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_rich_state()))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s) and _cells(s)[0].result)
+        assert "state saved: 2 alerts, 3 IOCs, 1 open hypotheses" in _text(_cells(screen)[0])
+
+
+def _dividers(screen):
+    return list(screen.query_one("#feed").query(Divider))
+
+
+async def test_dividers_once_per_main_phase_and_update_live(tmp_cases):
+    child = "cd" * 32
+    app, _ = _start(tmp_cases, _scripted(*_init_case(NEW), *_tool("1", "triage"),
+                                         *_tool("2", "triage", sha=child), *_tool("3", "extract_strings"),
+                                         *_tool("4", "extract_strings", sha=child)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 5 and _cells(s)[-1].result)
+        assert [d.phase for d in _dividers(screen)] == ["init", "triage", "indicators"]
+        triage = _text(_dividers(screen)[1])
+        assert "✓ triage" in triage and "· ok" in triage
+        assert child[:12] in _title(_cells(screen)[2])
+
+
+async def test_dividers_hidden_in_phase_filter(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s))
+        await pilot.press("2")
+        await _until(pilot, lambda: _cells(screen) and not screen._dirty)
+        assert not _dividers(screen)
+
+
+async def test_orphan_result_gets_its_own_cell(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(UserMessage([ToolResultBlock("zz", "late", None)])))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s))
+        (cell,) = _cells(screen)
+        assert "late" in _cell_text(cell)
+
+
+@pytest.mark.parametrize("evil", ["[red]x[/red]", "x\x1b]0;PWN\x07y"])
+async def test_cell_text_is_literal_and_stripped(tmp_cases, evil):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", evil, note=evil)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: _cells(s) and _cells(s)[0].result)
+        await pilot.press("ctrl+e")
+        shown = _cell_text(_cells(screen)[0])
+        assert "\x1b" not in shown and "\x07" not in shown
+        if evil.startswith("["):
+            assert evil in shown

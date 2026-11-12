@@ -3,7 +3,6 @@ import json
 import textwrap
 import time
 
-from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -11,12 +10,13 @@ from textual.content import Content
 from textual.events import DescendantFocus
 from textual.screen import Screen
 from textual.widget import Widget
-from textual.widgets import Collapsible, Footer, Input, Static
+from textual.widgets import Footer, Input, Static
 
 from tui.model import (
-    LINE_CHARS, PHASES, PREVIEW_CHARS, FeedEvent, RunModel, StepState, clean, short_tool_name,
+    PHASES, PREVIEW_CHARS, RunModel, StepState, clean, short_tool_name,
 )
 from tui.screens.case import CaseScreen
+from tui.screens.feed import STEP_MARK as _STEP_MARK, Cell, Divider, mmss as _mmss
 from tui.session import Prompt, PromptBridge
 from tui.styles import MUTED, VERDICT_TOKEN, verdict_style
 from tui.cases import CaseNotFound, resolve_case
@@ -34,17 +34,10 @@ RENDER_EVERY = 0.15
 # shortcut: older events dropped from view, add paging if analysts need them
 FEED_CAP = 500
 _ENDED = ("idle", "stopped", "error")
-_STEP_MARK = {"pending": "○", "running": "●", "done": "✓", "failed": "✗"}
 _STATUS_LABEL = {"idle": "done", "error": "failed"}
-_STEP_STYLE = {"pending": MUTED, "running": "bold $accent", "done": "$success", "failed": "bold $error"}
 _STATUS_COLOR = {"running": "$accent", "waiting for you": "$warning", "done": "$success",
                  "stopped": "$warning", "failed": "$error"}
 _MARK_STYLE = {"●": "$accent", "✗": "$error", "✓": "$success", "○": MUTED}
-
-
-def _mmss(seconds: float) -> str:
-    seconds = int(max(seconds, 0))
-    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 def _mark(steps: list[StepState]) -> str:
@@ -124,8 +117,9 @@ class RunScreen(Screen):
         self._prompting = False
         self._draft = ""
         self._expanded = False
-        self._feed_phase: str | None = None
-        self._feed_time = ""
+        self._cells: dict[str, Cell] = {}
+        self._numbers: dict[str, int] = {}
+        self._dividers: dict[str, Divider] = {}
         self._tool_name = ""
         self._tool_since = self._t0
         self._say = _SayInput(id="say", placeholder=STEER)
@@ -237,6 +231,11 @@ class RunScreen(Screen):
         self.query_one("#top", Static).update(
             Content.styled(" · ", MUTED).join(p for p in parts if p.plain))
         self.query_one("#clock", Static).update(Content.styled(f"elapsed {_mmss(self._elapsed(now))}", MUTED))
+        ended = m.status in _ENDED
+        for cell in self._cells.values():
+            if cell.first.kind == "tool" and cell.result is None:
+                cell.tick(now, ended)
+        self._refresh_dividers(now)
 
     def _phase_fails(self, phase: str) -> int:
         return sum(e.kind == "result" and e.is_error and e.phase == phase for e in self.model.events)
@@ -287,59 +286,54 @@ class RunScreen(Screen):
         if self._reset_feed:
             self._reset_feed = False
             self._shown = 0
-            self._feed_phase = None
-            self._feed_time = ""
+            self._cells.clear()
+            self._dividers.clear()
             await feed.remove_children()
-        new = [e for e in self.model.events[self._shown:] if self.phase in (None, e.phase)]
+        new = self.model.events[self._shown:]
         self._shown = len(self.model.events)
-        if not new:
+        batch: list[Widget] = []
+        for e in new:
+            if e.kind == "tool" and e.tool_use_id not in self._numbers:
+                self._numbers[e.tool_use_id] = len(self._numbers) + 1
+            if self.phase not in (None, e.phase):
+                continue
+            if e.kind == "result" and e.tool_use_id in self._cells:
+                self._cells[e.tool_use_id].attach_result(e)
+                continue
+            # child-sample events sit under the current main phase, so only main events open one
+            if self.phase is None and e.case is None and e.phase not in self._dividers:
+                self._dividers[e.phase] = Divider(e.phase)
+                batch.append(self._dividers[e.phase])
+            cell = Cell(e, self._numbers.get(e.tool_use_id) if e.kind == "tool" else None,
+                        self._t0, self._expanded)
+            if e.kind == "tool":
+                self._cells[e.tool_use_id] = cell
+            batch.append(cell)
+        self._refresh_dividers(time.monotonic())
+        if not batch:
             return
         follow = feed.is_vertical_scroll_end
-        widgets = []
-        for e in new[-FEED_CAP:]:
-            if self.phase is None and e.phase != self._feed_phase:
-                widgets.append(Static(Content.assemble((e.phase, "bold $text-secondary"),
-                                                       (" " + "─" * 300, MUTED)), classes="phase-rule"))
-            self._feed_phase = e.phase
-            widgets.append(self._event_widget(e))
-        await feed.mount_all(widgets)
+        self._forget(batch[:-FEED_CAP])
+        await feed.mount_all(batch[-FEED_CAP:])
         if excess := feed.children[:-FEED_CAP]:
+            self._forget(excess)
             await feed.remove_children(excess)
         if follow:
             feed.scroll_end(animate=False)
 
-    def _event_widget(self, e: FeedEvent) -> Widget:
-        full_text = e.kind == "text" and self.phase is not None
-        body = e.detail if full_text else e.text
-        agent = (f"{e.agent} ", "italic $text-secondary") if e.agent not in ("main", "you") else ""
-        if e.agent == "you":
-            body = Content.assemble(("you: ", "bold $primary"), body)
-        elif e.kind == "text":
-            body = Content.assemble(("│ ", MUTED), agent, body)
-        elif e.kind == "tool":
-            name, _, args = body.partition(" ")
-            body = Content.assemble(agent, (name, "bold $text-primary"),
-                                    (f" {args}" if args else "", MUTED))
-        elif e.is_error:
-            body = Content.assemble(("  ✗ ", "$error"), (body.removeprefix("→ "), "$error"))
-        else:
-            body = Content.assemble(("  → ", "$success"), body.removeprefix("→ "))
-        # the time only shows on calls and steering when it changes, so it reads as a ruler
-        at = _mmss(e.at - self._t0) if e.kind == "tool" or e.agent == "you" else ""
-        at, self._feed_time = ("" if at == self._feed_time else at), at or self._feed_time
-        head = Content.assemble(
-            (f"{at:>5} ", MUTED),
-            (f"{e.case} ", "bold $warning") if e.case else "",
-            body,
-        )
-        if self.phase is None:
-            return Static(head, classes="line")
-        if e.kind == "result":
-            return Collapsible(Static(Text(e.detail)), title=head, collapsed=not self._expanded)
-        # a tool line under LINE_CHARS already shows every arg, so its JSON would only repeat it
-        if full_text or not e.detail or (e.kind == "tool" and len(e.text) < LINE_CHARS):
-            return Static(head)
-        return Static(Content.assemble(head, "\n", (e.detail, MUTED)))
+    def _forget(self, widgets) -> None:
+        gone = {id(w) for w in widgets}
+        self._cells = {k: c for k, c in self._cells.items() if id(c) not in gone}
+        self._dividers = {k: d for k, d in self._dividers.items() if id(d) not in gone}
+
+    def _refresh_dividers(self, now: float) -> None:
+        for phase, divider in self._dividers.items():
+            step = self.model.steps[phase]
+            took = "" if step.started is None else _mmss((step.ended or now) - step.started)
+            divider.show(step, took, self._phase_fails(phase))
+
+    def _feed_cells(self) -> list[Cell]:
+        return [w for w in self.query_one("#feed").children if isinstance(w, Cell)]
 
     def check_action(self, action: str, parameters: tuple) -> bool | None:
         if action in ("filter", "filter_step"):
@@ -349,8 +343,6 @@ class RunScreen(Screen):
             return self.model.status in _ENDED
         if action == "stop":
             return self.model.status not in _ENDED
-        if action == "toggle_results":
-            return self.phase is not None
         return True
 
     def action_scroll_feed(self, where: str) -> None:
@@ -358,8 +350,8 @@ class RunScreen(Screen):
 
     def action_toggle_results(self) -> None:
         self._expanded = not self._expanded
-        for box in self.query_one("#feed").query(Collapsible):
-            box.collapsed = not self._expanded
+        for cell in self._feed_cells():
+            cell.set_expanded(self._expanded)
 
     def action_filter(self, index: int) -> None:
         self.phase = PHASES[index - 1] if index else None
