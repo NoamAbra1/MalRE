@@ -1076,3 +1076,125 @@ async def test_cell_text_is_literal_and_stripped(tmp_cases, evil):
         assert "\x1b" not in shown and "\x07" not in shown
         if evil.startswith("["):
             assert evil in shown
+
+
+def _calls(*specs):
+    msgs = []
+    for i, failed in enumerate(specs, 1):
+        msgs += _tool(str(i), "triage", "bad" if failed else "ok", is_error=failed or None)
+    return msgs
+
+
+async def test_selection_starts_on_newest_and_arrows_move_it(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_calls(False, False, False)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 3 and s.selected is _cells(s)[-1])
+        cells = _cells(screen)
+        await pilot.press("up")
+        assert screen.selected is cells[1] and cells[1].has_class("-selected")
+        assert not cells[2].has_class("-selected")
+        await pilot.press("down")
+        assert screen.selected is cells[2]
+
+
+async def test_arrows_clamp_at_ends(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_calls(False, False, False)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 3 and s.selected)
+        await pilot.press(*["up"] * 5)
+        assert screen.selected is _cells(screen)[0]
+        await pilot.press(*["down"] * 5)
+        assert screen.selected is _cells(screen)[-1]
+
+
+async def test_enter_on_empty_input_toggles_selected_cell(tmp_cases):
+    app, sessions = _start(tmp_cases, _scripted(*_tool("1", "triage", TEN)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.selected and s.selected.result)
+        await pilot.press("enter")
+        assert screen.selected.expanded and "r9" in _text(screen.selected)
+        await pilot.press("enter")
+        assert not screen.selected.expanded and sessions[0].calls == []
+
+
+async def test_enter_with_question_pending_does_not_toggle(tmp_cases):
+    question = {"question": "Which path?", "options": [{"label": "alpha"}]}
+
+    async def script(s):
+        s.feed(*_tool("1", "triage", TEN))
+        s.result = await s.bridge.can_use_tool("AskUserQuestion", {"questions": [question]}, None)
+
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.selected and s.query_one("#prompt").display)
+        await pilot.press("enter")
+        assert not screen.selected.expanded and screen.query_one("#prompt").display
+
+
+async def test_ctrl_n_jumps_to_next_failure_and_wraps(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_calls(False, True, False, True)))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 4 and s.selected is _cells(s)[-1]
+                                 and s.selected.result)
+        cells = _cells(screen)
+        await pilot.press("ctrl+n")
+        assert screen.selected is cells[1]
+        await pilot.press("ctrl+n")
+        assert screen.selected is cells[3]
+
+
+async def test_new_cells_follow_only_when_on_last(tmp_cases):
+    gates = [asyncio.Event(), asyncio.Event()]
+
+    async def script(s):
+        s.feed(*_tool("1", "triage"), *_tool("2", "triage"))
+        await gates[0].wait()
+        s.feed(*_tool("3", "triage"))
+        await gates[1].wait()
+        s.feed(*_tool("4", "triage"))
+
+    app, _ = _start(tmp_cases, script)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 2 and s.selected is _cells(s)[-1])
+        await pilot.press("up")
+        gates[0].set()
+        await _until(pilot, lambda: len(_cells(screen)) == 3)
+        assert screen.selected is _cells(screen)[0]
+        await pilot.press(*["down"] * 5)
+        gates[1].set()
+        await _until(pilot, lambda: len(_cells(screen)) == 4)
+        assert screen.selected is _cells(screen)[-1]
+
+
+async def test_click_selects_and_title_click_toggles(tmp_cases):
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", TEN), *_tool("2", "triage")))
+    async with app.run_test(size=(120, 50)) as pilot:
+        screen = await _open_run(pilot, lambda s: len(_cells(s)) == 2 and _cells(s)[-1].result)
+        first = _cells(screen)[0]
+        await pilot.click(first, offset=(4, 2))
+        assert screen.selected is first and not first.expanded
+        await pilot.click(first, offset=(4, 0))
+        assert first.expanded
+        await _until(pilot, lambda: _say(screen).has_focus)
+
+
+async def test_ctrl_y_copies_selected_output(tmp_cases, monkeypatch):
+    copied = []
+    monkeypatch.setattr(AnalyzerApp, "copy_to_clipboard", lambda self, text: copied.append(text))
+    app, _ = _start(tmp_cases, _scripted(*_tool("1", "triage", "line1\nline2")))
+    async with app.run_test() as pilot:
+        await _open_run(pilot, lambda s: s.selected and s.selected.result)
+        await pilot.press("ctrl+y")
+        assert copied == ["line1\nline2"]
+
+
+async def test_empty_filter_keys_are_noops(tmp_cases, monkeypatch):
+    copied = []
+    monkeypatch.setattr(AnalyzerApp, "copy_to_clipboard", lambda self, text: copied.append(text))
+    app, sessions = _start(tmp_cases, _scripted(*_tool("1", "triage")))
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.selected)
+        await pilot.press("6")
+        await _until(pilot, lambda: not _cells(screen) and screen.selected is None)
+        await pilot.press("up", "down", "enter", "ctrl+n", "ctrl+y")
+        assert screen.selected is None and copied == [] and sessions[0].calls == []

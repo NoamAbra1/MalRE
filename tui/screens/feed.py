@@ -1,4 +1,6 @@
 from textual.content import Content
+from textual.events import Click
+from textual.message import Message
 from textual.widgets import Static
 
 from tui.model import LINE_CHARS, FeedEvent, StepState
@@ -19,6 +21,12 @@ def duration(seconds: float) -> str:
 
 
 class Cell(Static):
+    class Clicked(Message):
+        def __init__(self, cell: "Cell", toggle: bool):
+            super().__init__()
+            self.cell = cell
+            self.toggle = toggle
+
     def __init__(self, first: FeedEvent, number: int | None, t0: float, expanded: bool):
         kind = "-call" if first.kind != "text" else "-you" if first.agent == "you" else "-note"
         super().__init__(classes=f"cell {kind}")
@@ -42,6 +50,13 @@ class Cell(Static):
     @property
     def running(self) -> bool:
         return self.first.kind == "tool" and self.result is None and not self._ended
+
+    def on_click(self, event: Click) -> None:
+        out = self._output
+        has_more = bool(out) and len((out.detail or out.text).splitlines()) > PREVIEW_LINES
+        # the title row and the "more lines" row toggle; a click inside the output only selects
+        toggle = event.y == 0 or (has_more and event.y == self.outer_size.height - 2)
+        self.post_message(self.Clicked(self, toggle))
 
     def attach_result(self, result: FeedEvent) -> None:
         self.result = result

@@ -97,7 +97,11 @@ class RunScreen(Screen):
         Binding("pagedown", "scroll_feed('page_down')", "Scroll", priority=True, show=False),
         Binding("ctrl+home", "scroll_feed('home')", "Top", priority=True, show=False),
         Binding("ctrl+end", "scroll_feed('end')", "Bottom", priority=True, show=False),
-        Binding("ctrl+e", "toggle_results", "Expand/collapse", priority=True),
+        Binding("up", "move(-1)", "Cell", key_display="↑↓", priority=True),
+        Binding("down", "move(1)", "Cell", priority=True, show=False),
+        Binding("ctrl+e", "toggle_results", "Expand all", priority=True),
+        Binding("ctrl+n", "next_failure", "Next failure", priority=True),
+        Binding("ctrl+y", "copy", "Copy", priority=True),
         Binding("ctrl+b", "home", "Home", priority=True),
         Binding("ctrl+r", "report", "Report", priority=True),
         Binding("ctrl+q", "app.quit", "Quit", priority=True),
@@ -120,6 +124,7 @@ class RunScreen(Screen):
         self._cells: dict[str, Cell] = {}
         self._numbers: dict[str, int] = {}
         self._dividers: dict[str, Divider] = {}
+        self.selected: Cell | None = None
         self._tool_name = ""
         self._tool_since = self._t0
         self._say = _SayInput(id="say", placeholder=STEER)
@@ -288,6 +293,7 @@ class RunScreen(Screen):
             self._shown = 0
             self._cells.clear()
             self._dividers.clear()
+            self.selected = None
             await feed.remove_children()
         new = self.model.events[self._shown:]
         self._shown = len(self.model.events)
@@ -313,13 +319,56 @@ class RunScreen(Screen):
         if not batch:
             return
         follow = feed.is_vertical_scroll_end
+        cells = self._feed_cells()
+        on_last = self.selected is None or (bool(cells) and self.selected is cells[-1])
         self._forget(batch[:-FEED_CAP])
         await feed.mount_all(batch[-FEED_CAP:])
         if excess := feed.children[:-FEED_CAP]:
             self._forget(excess)
             await feed.remove_children(excess)
+            if self.selected in excess:
+                self.select(next(iter(self._feed_cells()), None), scroll=False)
+        if on_last and follow and (cells := self._feed_cells()):
+            self.select(cells[-1], scroll=False)
         if follow:
             feed.scroll_end(animate=False)
+
+    def select(self, cell: Cell | None, scroll: bool = True) -> None:
+        if self.selected is not None:
+            self.selected.remove_class("-selected")
+        self.selected = cell
+        if cell is not None:
+            cell.add_class("-selected")
+            if scroll:
+                self.query_one("#feed", VerticalScroll).scroll_to_widget(cell, animate=False)
+
+    def action_move(self, delta: int) -> None:
+        cells = self._feed_cells()
+        if not cells:
+            return
+        at = cells.index(self.selected) if self.selected in cells else len(cells) - 1
+        self.select(cells[max(0, min(len(cells) - 1, at + delta))])
+
+    def action_next_failure(self) -> None:
+        cells = self._feed_cells()
+        at = cells.index(self.selected) if self.selected in cells else -1
+        for step in range(1, len(cells) + 1):
+            cell = cells[(at + step) % len(cells)]
+            if cell.failed:
+                self.select(cell)
+                return
+
+    def action_copy(self) -> None:
+        if self.selected is None:
+            return
+        text = self.selected.copy_text()
+        self.app.copy_to_clipboard(text)
+        self.notify(f"copied {len(text)} characters")
+
+    def on_cell_clicked(self, message: Cell.Clicked) -> None:
+        self.select(message.cell, scroll=False)
+        if message.toggle:
+            message.cell.set_expanded(not message.cell.expanded)
 
     def _forget(self, widgets) -> None:
         gone = {id(w) for w in widgets}
@@ -377,6 +426,8 @@ class RunScreen(Screen):
                 self.notify(PERMISSION_HINT, severity="warning")
             return
         if not text:
+            if pending is None and self.selected is not None:
+                self.selected.set_expanded(not self.selected.expanded)
             return
         if pending:
             self.bridge.answer_question(text)

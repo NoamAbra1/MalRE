@@ -168,3 +168,16 @@ RunScreen.-narrow #findings {
 #feed > .divider:first-child, #feed > .cell:first-child {
     margin-top: 0;
 }
+
+#feed > .-call.-selected {
+    border: round $accent;
+}
+
+#feed > .-call.-failed.-selected {
+    border: heavy $error;
+}
+
+#feed > .-note.-selected, #feed > .-you.-selected {
+    background: $boost;
+    border-left: outer $accent;
+}
