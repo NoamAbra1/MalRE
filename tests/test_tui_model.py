@@ -272,14 +272,15 @@ def test_step_summary_is_first_line_of_last_result_cut_to_40(m):
     assert m.steps["triage"].summary == "y" * 40
 
 
-def test_events_for_tab_filters_by_phase_set(m):
+def test_events_for_filters_by_phase(m):
     _call(m, "triage", "1")
     _call(m, "rank_signals_tool", "2")
     _call(m, "yara_test", "3")
     _call(m, "write_report", "4")
-    assert len(m.events_for("all")) == len(m.events) == 8
-    assert {e.phase for e in m.events_for("report")} == {"verdict", "report"}
-    assert len(m.events_for("report")) == 4
+    assert len(m.events_for(None)) == len(m.events) == 8
+    assert {e.phase for e in m.events_for("report")} == {"report"}
+    assert len(m.events_for("report")) == 2
+    assert len(m.events_for("verdict")) == 2
     assert len(m.events_for("triage")) == 4
 
 
