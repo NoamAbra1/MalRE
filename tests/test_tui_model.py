@@ -14,7 +14,7 @@ from claude_agent_sdk import (
 )
 
 from core.runner.state import AnalysisState
-from tui.model import LINE_CHARS, PHASES, PREVIEW_CHARS, SUMMARY_CHARS, RunModel, short_tool_name
+from tui.model import LINE_CHARS, PHASES, PREVIEW_CHARS, SUMMARY_CHARS, RunModel, clean, short_tool_name
 
 MCP = "mcp__plugin_static-malware-analyzer_static-malware-analyzer__"
 ROOT = "a" * 64
@@ -546,3 +546,12 @@ def test_control_characters_never_reach_events_steps_or_findings(m, evil):
              f.label, f.confidence, *f.anchors, *f.alerts, *f.iocs, *f.open_hypotheses,
              *[x for e in m.events for x in (e.text, e.detail, e.agent, e.case or "")]]
     assert all(_no_controls(t) for t in texts)
+
+
+@pytest.mark.parametrize("char", ["\u202e", "\u2066", "\u2069", "\u200b", "\u200f", "\ufeff", "\u2028"])
+def test_clean_strips_characters_that_reorder_or_hide_text(char):
+    assert clean(f"rm{char}fdp.txt") == "rmfdp.txt"
+
+
+def test_clean_keeps_ordinary_unicode():
+    assert clean("café 中文 → ✓") == "café 中文 → ✓"

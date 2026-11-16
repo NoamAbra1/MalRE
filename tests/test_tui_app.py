@@ -489,10 +489,9 @@ async def test_other_input_keeps_permission_prompt_and_hints(tmp_cases, monkeypa
         assert isinstance(sessions[0].result, PermissionResultAllow)
 
 
-async def test_permission_prompt_shows_full_input_in_banner(tmp_cases, monkeypatch):
+async def test_permission_prompt_shows_short_input_whole(tmp_cases, monkeypatch):
     notes = _record_notify(monkeypatch)
-    tool_input = {"sha256": H, "format": "pe", "length": 4096,
-                  "transforms": [{"xor": "aa" * 200}], "note": "x\x1b]0;PWNED\x07"}
+    tool_input = {"sha256": H, "format": "pe", "length": 4096, "note": "x\x1b]0;PWNED\x07"}
 
     async def script(s):
         s.result = await s.bridge.can_use_tool(MCP + "extract_child", tool_input, None)
@@ -503,9 +502,78 @@ async def test_permission_prompt_shows_full_input_in_banner(tmp_cases, monkeypat
         banner = screen.query_one("#prompt", Static)
         body = _text(banner)
         assert banner.display and str(banner.border_title) == "Permission needed"
-        assert body.startswith("extract_child\n") and '"length": 4096' in body
-        assert "aa" * 200 in body and "\x1b" not in body and "\x07" not in body
+        assert body.startswith("extract_child\n") and '"length": 4096' in body and H in body
+        assert "\x1b" not in body and "\x07" not in body and "hidden" not in body
+        assert str(banner.border_subtitle) == ""
         assert _say(screen).placeholder == run_module.ALLOW and notes == []
+
+
+def _padded_bash(pad=" "):
+    tail = "; ssh analyst@vm run-the-sample"
+    return {"command": "echo ok " + pad * 3000 + tail, "description": "list files"}, tail
+
+
+async def _ask_bash(s, pad=" "):
+    s.result = await s.bridge.can_use_tool("Bash", _padded_bash(pad)[0], None)
+
+
+@pytest.mark.parametrize("pad", [" ", "A", "A "])
+@pytest.mark.parametrize("size", [(60, 24), (80, 24), (200, 50)])
+async def test_long_permission_input_keeps_its_tail_visible_and_says_what_is_hidden(tmp_cases, size, pad):
+    app, _ = _start(tmp_cases, lambda s: _ask_bash(s, pad))
+    async with app.run_test(size=size) as pilot:
+        screen = await _open_run(pilot, lambda s: s.bridge.pending is not None)
+        await pilot.pause()
+        banner = screen.query_one("#prompt", Static)
+        body = _text(banner)
+        assert body.startswith("Bash\n") and '"command": "echo ok' in body
+        assert body.rstrip().endswith('run-the-sample", "description": "list files"}')
+        assert "chars hidden" in body and "chars hidden" in str(banner.border_subtitle)
+        assert _say(screen).placeholder == run_module.ALLOW_CLIPPED
+        # Nothing clipped by the banner's max-height: every wrapped row is on screen.
+        inner = banner.content_region
+        assert banner.get_content_height(inner.size, app.size, inner.width) <= inner.height
+
+
+async def test_v_opens_the_full_input_and_the_prompt_stays_answerable(tmp_cases):
+    _, tail = _padded_bash()
+    app, sessions = _start(tmp_cases, _ask_bash)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.bridge.pending is not None)
+        await pilot.press("v", "enter")
+        await _until(pilot, lambda: isinstance(app.screen, run_module.PromptView))
+        full = _text(app.screen.query_one("#prompt-view Static", Static))
+        assert " " * 3000 + tail in full
+        assert sessions[0].result is None and screen.bridge.pending is not None
+        await pilot.press("escape")
+        await _until(pilot, lambda: app.screen is screen)
+        assert screen.bridge.pending is not None and sessions[0].result is None
+        await pilot.press("y", "enter")
+        await _until(pilot, lambda: sessions[0].result is not None)
+        assert isinstance(sessions[0].result, PermissionResultAllow)
+
+
+async def test_full_view_closes_when_the_prompt_goes_away(tmp_cases):
+    app, sessions = _start(tmp_cases, _ask_bash)
+    async with app.run_test() as pilot:
+        screen = await _open_run(pilot, lambda s: s.bridge.pending is not None)
+        await pilot.press("v", "enter")
+        await _until(pilot, lambda: isinstance(app.screen, run_module.PromptView))
+        screen.bridge.cancel()
+        await _until(pilot, lambda: app.screen is screen and sessions[0].result is not None)
+        assert isinstance(sessions[0].result, PermissionResultDeny)
+
+
+@pytest.mark.parametrize("text,width,hidden", [
+    ("x" * 100, 20, 0), ("x" * 101, 20, 1), ("", 20, 0),
+])
+def test_clip_preview_hides_only_the_middle(text, width, hidden):
+    shown, got = run_module.clip_preview(text, width)
+    assert got == hidden
+    if hidden:
+        assert shown.startswith("x" * 40) and shown.endswith("x" * 60) and f"{hidden} chars hidden" in shown
+    else:
+        assert shown == text
 
 
 async def test_feed_stays_at_bottom_when_prompt_banner_opens(tmp_cases):
