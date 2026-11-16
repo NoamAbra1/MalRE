@@ -189,10 +189,12 @@ def test_a_hook_that_cannot_start_blocks_rather_than_passes():
             assert h["command"].endswith("|| exit 2"), h["command"]
 
 
-def test_no_adapter_auto_approves_every_git_command():
-    # A git alias starting with `!` runs any shell command, so `git *` approves everything.
+def test_no_adapter_auto_approves_any_shell_command():
+    # Sample text lands in ./cases/ and can steer the agent: `uv run pytest <case .txt>`
+    # runs its `>>>` lines as doctests, and `git log --format=... --output=<path>` writes
+    # any file. Every shell command must reach the analyst's prompt.
     root = _HOOK.parents[3]
     settings = json.loads((root / "config" / "settings.example.json").read_text(encoding="utf-8"))
-    assert "Bash(git *)" not in settings["permissions"]["allow"]
+    assert [r for r in settings["permissions"]["allow"] if r.startswith(("Bash(", "PowerShell("))] == []
     oc = json.loads((root / "adapters" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
-    assert oc["permission"]["bash"].get("git *") != "allow"
+    assert [p for p, v in oc["permission"]["bash"].items() if v == "allow"] == []

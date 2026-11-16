@@ -17,10 +17,6 @@
     "malware_analyzer_upx_unpack": "ask",
     "bash": {
       "*": "ask",
-      "uv run pytest*": "allow",
-      "git status*": "allow",
-      "git diff*": "allow",
-      "git log*": "allow",
       "start *": "deny",
       "*Start-Process*": "deny",
       "*Invoke-Item*": "deny",
