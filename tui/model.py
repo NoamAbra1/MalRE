@@ -38,7 +38,10 @@ SUMMARY_CHARS = 40
 _AGENT_TOOLS = {"Agent", "Task"}
 _STATE_TOOLS = {"update_state", "read_state"}
 _IOC_KINDS = ("urls", "ips", "domains", "registry_paths")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# Also bidi overrides/isolates and zero-width marks: they make shown text read
+# differently from what runs.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f​-‏‪-‮"
+                      r"  ⁠-⁩﻿]")
 
 
 def short_tool_name(name: str) -> str:
