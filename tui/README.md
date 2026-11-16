@@ -97,8 +97,10 @@ the feed as `you › ...`. While the input is empty, a digit, `[` or `]` switche
 filter, so a message cannot start with one of them.
 
 When the agent needs your permission (for example for `extract_child` or `upx_unpack`), a
-yellow box opens above the input with the tool and its full input. Type `y` or `n` and press
-`Enter`. The phase filter and cell keys still work while it is open, so you can inspect the call first. When the agent
+yellow box opens above the input with the tool and its input. A long input shows its start
+and its end, with the number of hidden characters in the middle and on the box's bottom edge;
+type `v` and press `Enter` to read all of it in a scrollable view, and `Esc` to come back to
+the still-open prompt. Type `y` or `n` and press `Enter`. The phase filter and cell keys still work while it is open, so you can inspect the call first. When the agent
 asks a question, the box shows numbered options: type the number (or your own answer) and
 press `Enter`.
 

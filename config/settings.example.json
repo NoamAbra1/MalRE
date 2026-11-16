@@ -38,10 +38,6 @@
     ],
     "allow": [
       "mcp__plugin_static-malware-analyzer_static-malware-analyzer__*",
-      "Bash(uv run pytest*)",
-      "Bash(git status*)",
-      "Bash(git diff*)",
-      "Bash(git log*)",
       "Read(./cases/**)"
     ]
   }

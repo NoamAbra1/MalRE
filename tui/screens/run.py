@@ -8,12 +8,12 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.events import DescendantFocus
-from textual.screen import Screen
+from textual.screen import ModalScreen, Screen
 from textual.widget import Widget
 from textual.widgets import Footer, Input, Static
 
 from tui.model import (
-    PHASES, PREVIEW_CHARS, RunModel, StepState, clean, short_tool_name,
+    PHASES, RunModel, StepState, clean, short_tool_name,
 )
 from tui.screens.case import CaseScreen
 from tui.screens.feed import STEP_MARK as _STEP_MARK, Cell, Divider, Rail, mmss as _mmss
@@ -24,8 +24,12 @@ from tui.cases import CaseNotFound, resolve_case
 STEER = "› steer the run, enter to send"
 FINISHED = "run {} - ctrl+r report, ctrl+b home, or type to continue"
 QUESTION = "The agent asked a question, type your answer and press enter"
-PERMISSION_HINT = "Answer the permission prompt with y or n, then press enter"
+PERMISSION_HINT = "Answer the permission prompt with y or n (v to view it all), then press enter"
 ALLOW = "allow? y or n, then enter"
+ALLOW_CLIPPED = "allow? y or n, v to view all, then enter"
+VIEW_ALL = "v"
+PROMPT_HEAD_ROWS = 2
+PROMPT_TAIL_ROWS = 3
 ANSWER = "option number or your answer, then enter"
 IOC_SHOWN = 8
 _ALLOW = {"y": True, "yes": True, "n": False, "no": False}
@@ -49,21 +53,60 @@ def _mark(steps: list[StepState]) -> str:
     return "✓" if statuses == {"done"} else "○"
 
 
-def _prompt_content(prompt: Prompt) -> Content:
+def clip_preview(text: str, width: int) -> tuple[str, int]:
+    """*text* cut to fit the banner as head, marker, tail; and how many chars were hidden.
+
+    The tail is kept because a payload hidden behind padding sits at the end."""
+    head, tail = PROMPT_HEAD_ROWS * width, PROMPT_TAIL_ROWS * width
+    if len(text) <= head + tail:
+        return text, 0
+    hidden = len(text) - head - tail
+    return f"{text[:head]}\n… {hidden} chars hidden …\n{text[-tail:]}", hidden
+
+
+def _tool_title(prompt: Prompt) -> tuple[str, str]:
+    return clean(short_tool_name(prompt.tool_name)), "bold $text-primary"
+
+
+def _prompt_content(prompt: Prompt, width: int) -> tuple[Content, int]:
     if prompt.kind == "permission":
-        full = json.dumps(prompt.input, indent=2, default=str)[:PREVIEW_CHARS]
-        return Content.assemble((clean(short_tool_name(prompt.tool_name)), "bold $text-primary"), "\n",
-                                (clean(full), MUTED))
+        # One line, not indented: the banner is a few rows high and indentation spends them.
+        shown, hidden = clip_preview(json.dumps(prompt.input, default=str), width)
+        return Content.assemble(_tool_title(prompt), "\n", (clean(shown), MUTED)), hidden
     questions = prompt.input.get("questions")
     ok = isinstance(questions, list) and prompt.index < len(questions)
     question = questions[prompt.index] if ok else None
     if not isinstance(question, dict):
-        return Content(QUESTION)
+        return Content(QUESTION), 0
     options = question.get("options") if isinstance(question.get("options"), list) else []
     labels = [clean(str(o.get("label", "") if isinstance(o, dict) else o)) for o in options]
     return Content("\n").join([Content.styled(clean(str(question.get("question", ""))), "bold"),
                                *[Content.assemble((f"  {i}) ", "$text-accent"), label)
-                                 for i, label in enumerate(labels, 1)]])
+                                 for i, label in enumerate(labels, 1)]]), 0
+
+
+class PromptView(ModalScreen):
+    """The whole input of a pending permission prompt, scrollable; the prompt stays pending."""
+
+    BINDINGS = [Binding("escape", "close", "Back"), Binding("q", "close", "Back", show=False)]
+
+    def __init__(self, prompt: Prompt):
+        super().__init__()
+        self.prompt = prompt
+
+    def compose(self) -> ComposeResult:
+        full = json.dumps(self.prompt.input, indent=2, default=str)
+        with VerticalScroll(id="prompt-view"):
+            yield Static(Content.assemble(_tool_title(self.prompt), "\n", clean(full)))
+        yield Footer()
+
+    def on_mount(self) -> None:
+        view = self.query_one("#prompt-view", VerticalScroll)
+        view.border_title = "Full input · esc to go back and answer"
+        view.focus()
+
+    def action_close(self) -> None:
+        self.dismiss()
 
 
 def _bullets(items: list[str], style: str, width: int) -> list[Content]:
@@ -167,6 +210,21 @@ class RunScreen(Screen):
 
     def on_resize(self) -> None:
         self._dirty = True
+        self._render_banner()
+
+    def _render_banner(self) -> None:
+        pending = self.bridge.pending
+        if pending is None:
+            self._say.placeholder = STEER
+            return
+        banner = self._banner
+        permission = pending.kind == "permission"
+        # Inner width: screen minus the banner's border and padding.
+        content, hidden = _prompt_content(pending, max(20, self.size.width - 4))
+        banner.border_title = "Permission needed" if permission else "Question"
+        banner.border_subtitle = f"{hidden} chars hidden · v then enter shows all" if hidden else ""
+        banner.update(content)
+        self._say.placeholder = (ALLOW_CLIPPED if hidden else ALLOW) if permission else ANSWER
 
     def _prompt_changed(self) -> None:
         self._dirty = True
@@ -176,13 +234,9 @@ class RunScreen(Screen):
         if feed and feed.first().is_vertical_scroll_end and banner.display != (pending is not None):
             self.call_after_refresh(feed.first().scroll_end, animate=False)
         banner.display = pending is not None
-        if pending is None:
-            self._say.placeholder = STEER
-        else:
-            permission = pending.kind == "permission"
-            banner.border_title = "Permission needed" if permission else "Question"
-            banner.update(_prompt_content(pending))
-            self._say.placeholder = ALLOW if permission else ANSWER
+        self._render_banner()
+        if pending is None and isinstance(self.app.screen, PromptView):
+            self.app.pop_screen()
         if (pending is not None) != self._prompting:
             self._prompting = pending is not None
             if self._prompting:
@@ -436,7 +490,9 @@ class RunScreen(Screen):
         event.input.value = ""
         pending = self.bridge.pending
         if pending and pending.kind == "permission":
-            if text.lower() in _ALLOW:
+            if text.lower() == VIEW_ALL:
+                self.app.push_screen(PromptView(pending))
+            elif text.lower() in _ALLOW:
                 self.bridge.answer_permission(_ALLOW[text.lower()])
             else:
                 self.notify(PERMISSION_HINT, severity="warning")

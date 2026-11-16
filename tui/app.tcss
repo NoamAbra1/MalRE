@@ -56,11 +56,12 @@
 #prompt {
     display: none;
     height: auto;
-    max-height: 10;
+    max-height: 12;
     padding: 0 1;
     border: round $warning;
     border-title-color: $warning;
     border-title-style: bold;
+    border-subtitle-color: $warning;
 }
 
 #body {
@@ -197,4 +198,18 @@ CaseScreen MarkdownH2 {
 
 CaseScreen MarkdownH3 {
     color: $primary-lighten-3;
+}
+
+PromptView {
+    align: center middle;
+}
+
+#prompt-view {
+    width: 90%;
+    height: 90%;
+    padding: 0 1;
+    background: $surface;
+    border: round $warning;
+    border-title-color: $warning;
+    border-title-style: bold;
 }
