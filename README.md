@@ -117,6 +117,20 @@ flowchart LR
 3. **Run the preflight checks.** [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md): a few minutes of
    commands, each catching a failure that really happened.
 
+### Or let your coding agent do it
+
+If you use a coding agent (Claude Code, OpenCode, Codex, Cursor), paste this into it:
+
+```text
+Clone https://github.com/NoamAbra1/static-malware-analyzer (skip this if you are already in it),
+then read INSTALL-AGENT.md and follow it to set up the lab with me.
+```
+
+[`INSTALL-AGENT.md`](INSTALL-AGENT.md) has the agent follow the same guides as above. It runs
+everything it can reach from the host and over SSH, and walks you through the parts only you
+can do: the VM console, hypervisor settings and turning off Defender's Tamper Protection. It
+checks every step as it goes and never gives the VM internet or touches a sample.
+
 ## Your first analysis
 
 Try it on a **benign** binary first (any clean, known-good `.exe`), then on real samples.
