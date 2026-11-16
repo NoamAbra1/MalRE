@@ -56,7 +56,8 @@ Before running anything, ask the person:
 1. Host: **Windows + VMware Workstation**, or **Apple Silicon Mac + UTM**?
 2. Agent CLI for the analysis: **Claude Code** or **OpenCode**?
 3. Local LLM: which server (Ollama, LM Studio, vLLM, llama.cpp), its address, and the model name.
-4. Is anything already done (a VM, an SSH key `~/.ssh/vm_analyst`, a `config/runner.toml`)? Check
+4. Claude Code only: do they want the live terminal UI (TUI)?
+5. Is anything already done (a VM, an SSH key `~/.ssh/vm_analyst`, a `config/runner.toml`)? Check
    what exists before redoing it.
 
 Then check the host prerequisites yourself: Python 3.11+, `uv --version` (it must be on `PATH`,
@@ -92,6 +93,10 @@ Follow [`docs/SETUP-HOST.md`](docs/SETUP-HOST.md):
    (SETUP-HOST.md section 3), OpenCode via [`adapters/opencode/README.md`](adapters/opencode/README.md).
    Starting the LLM server and choosing the model is the person's call; you write the config and
    tell them which environment variables to export in their own shell.
+4. If they want the TUI, follow SETUP-HOST.md section 6. Verify the install with
+   `uv run python -c "import claude_agent_sdk, textual"`. The TUI drives the Claude Agent SDK, so
+   without `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` exported for the local proxy it silently
+   sends the analysis to cloud Claude: confirm both are set in the shell they launch it from.
 
 ## Step 3: verify
 
@@ -102,6 +107,8 @@ Follow [`docs/SETUP-HOST.md`](docs/SETUP-HOST.md):
 3. Have the person start the analysis CLI on their local LLM and run `/triage <sha256>` on a
    benign binary placed as the README's "Your first analysis" describes. Then the negative test:
    they ask it to run the sample, and it must refuse.
+4. If they set up the TUI, have them start it from the repo root with `uv run python -m tui` (a
+   terminal at least 110 columns wide) and run the same benign triage from it.
 
 ## Done
 
