@@ -928,7 +928,7 @@ _UNTRUSTED_TEXT = (
 def create_server(cfg, transport, case_mgr):
     from mcp.server.fastmcp import FastMCP
 
-    mcp = FastMCP("static-malware-analyzer", instructions=_UNTRUSTED_TEXT)
+    mcp = FastMCP("malre", instructions=_UNTRUSTED_TEXT)
 
     @mcp.tool()
     def init_case(sha256: str, new: bool = False) -> dict:

@@ -33,11 +33,11 @@
       "Read(./cases/**/sample/**)"
     ],
     "ask": [
-      "mcp__plugin_static-malware-analyzer_static-malware-analyzer__extract_child",
-      "mcp__plugin_static-malware-analyzer_static-malware-analyzer__upx_unpack"
+      "mcp__plugin_malre_malre__extract_child",
+      "mcp__plugin_malre_malre__upx_unpack"
     ],
     "allow": [
-      "mcp__plugin_static-malware-analyzer_static-malware-analyzer__*",
+      "mcp__plugin_malre_malre__*",
       "Read(./cases/**)"
     ]
   }

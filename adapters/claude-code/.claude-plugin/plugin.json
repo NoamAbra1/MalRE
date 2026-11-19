@@ -1,5 +1,5 @@
 {
-  "name": "static-malware-analyzer",
+  "name": "malre",
   "version": "0.1.0",
   "description": "Agentic STATIC reverse engineering & malware analysis of Windows executables. Drives headless tools on an isolated VM; the host stays clean.",
   "author": {

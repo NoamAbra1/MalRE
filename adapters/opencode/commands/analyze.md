@@ -5,9 +5,9 @@ agent: supervisor
 
 Run the complete static malware analysis pipeline for the sample with sha256 `$1`.
 
-1. `malware_analyzer_init_case($1)` and confirm the sample is present on the VM.
-2. `malware_analyzer_triage($1)`; follow the `routing` result.
-3. `malware_analyzer_extract_strings($1)`, `_pe_info($1)`, `_capa_yara_scan($1)`.
+1. `malre_init_case($1)` and confirm the sample is present on the VM.
+2. `malre_triage($1)`; follow the `routing` result.
+3. `malre_extract_strings($1)`, `_pe_info($1)`, `_capa_yara_scan($1)`.
 4. `_dotnet_decompile($1)` (if routing is `dotnet`) or `_ghidra_decompile($1)`,
    which builds the Ghidra index (`functions.json`, `api_resolution.json`,
    `strings.json`, `coverage.json`) and decompiles every function of origin
@@ -19,7 +19,7 @@ Run the complete static malware analysis pipeline for the sample with sha256 `$1
    function).
 5. If the decompilation exposes an embedded payload - a routine that copies a
    static byte range, transforms it, and executes it - decode it with
-   `malware_analyzer_decode_blob($1, va=..., length=..., xor=...)`, taking the
+   `malre_decode_blob($1, va=..., length=..., xor=...)`, taking the
    address, length and key from the decoder itself and composing sequential
    transforms into one key. Where the decoder is not XOR, name the transform -
    one per call: `rc4_key=`,
@@ -47,11 +47,11 @@ Run the complete static malware analysis pipeline for the sample with sha256 `$1
    layer: follow `30-code-analysis.md` "After a decode: follow the output" (and
    its holes.json section when the hole alert fires) before reporting the blob
    as undecoded - and report it undecoded rather than reporting no C2.
-6. `malware_analyzer_rank_signals_tool($1)`, persisting findings via `_update_state`.
+6. `malre_rank_signals_tool($1)`, persisting findings via `_update_state`.
 7. Persist the verdict and tested `yara_rule` via `_update_state`, render the
    final report from `core/methodology/99-report-template.md`,
-   `malware_analyzer_write_report($1, markdown)` to store it and mark the case
-   `COMPLETE`, then `malware_analyzer_pull_report($1)`.
+   `malre_write_report($1, markdown)` to store it and mark the case
+   `COMPLETE`, then `malre_pull_report($1)`.
 
 Never execute the sample. Cite case artifacts for each claim. If `$1` is not a
 64-hex sha256, stop and ask for a valid hash.

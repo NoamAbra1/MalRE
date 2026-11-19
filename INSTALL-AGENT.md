@@ -1,7 +1,7 @@
 # Agent-driven setup
 
 This file is written for you, a coding agent (Claude Code, OpenCode, Codex, Cursor or similar),
-helping a person set up the Static Malware Analyzer lab. Humans: read the
+helping a person set up the MalRE lab. Humans: read the
 [README](README.md) setup section instead, or paste the prompt from it into your agent.
 
 ## Goal
