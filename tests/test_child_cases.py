@@ -250,14 +250,20 @@ def test_a_shellcode_parent_takes_offset_not_va(env):
     assert out["ok"] is False and "offset" in out["error"]
 
 
-def test_the_writing_tools_need_the_analysts_approval():
+@pytest.mark.parametrize("tool", ["extract_child", "upx_unpack"])
+def test_the_writing_tools_need_the_analysts_approval(tool):
+    # The prefix is derived from the adapter configs, so renaming the plugin or a
+    # server without updating the ask lists fails here instead of auto-approving.
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
+    cc = root / "adapters" / "claude-code"
+    plugin = json.loads((cc / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
+    (server,) = json.loads((cc / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
     settings = json.loads((root / "config" / "settings.example.json").read_text(encoding="utf-8"))
-    prefix = "mcp__plugin_static-malware-analyzer_static-malware-analyzer__"
-    assert f"{prefix}extract_child" in settings["permissions"]["ask"]
+    assert f"mcp__plugin_{plugin}_{server}__{tool}" in settings["permissions"]["ask"]
     oc = json.loads((root / "adapters" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
-    assert oc["permission"]["malware_analyzer_extract_child"] == "ask"
+    (oc_server,) = oc["mcp"]
+    assert oc["permission"][f"{oc_server}_{tool}"] == "ask"
 
 
 @pytest.mark.parametrize("bad", ["../x", "b" * 63, "B" * 64, "b" * 65], ids=["traversal", "short", "upper", "long"])

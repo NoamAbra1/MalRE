@@ -16,7 +16,7 @@ from claude_agent_sdk import (
 from core.runner.state import AnalysisState
 from tui.model import LINE_CHARS, PHASES, PREVIEW_CHARS, SUMMARY_CHARS, RunModel, clean, short_tool_name
 
-MCP = "mcp__plugin_static-malware-analyzer_static-malware-analyzer__"
+MCP = "mcp__plugin_malre_malre__"
 ROOT = "a" * 64
 CHILD = "b" * 64
 

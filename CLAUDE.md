@@ -1,4 +1,4 @@
-# CLAUDE.md - Agentic Static Malware Analyzer
+# CLAUDE.md - MalRE (agentic static malware analyzer)
 
 This project builds an agentic pipeline that analyzes **live malicious Windows executables**.
 Read this fully before touching anything. The safety invariants below are not style

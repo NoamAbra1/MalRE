@@ -72,9 +72,16 @@ def test_claude_code_tool_references_are_valid():
     assert suffixes <= REGISTERED, f"unknown tools referenced: {sorted(suffixes - REGISTERED)}"
 
 
+def test_the_tui_names_the_plugin_and_server_the_adapter_ships():
+    from tui import session
+    plugin = json.loads((CC / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
+    (server,) = json.loads((CC / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert (session.PLUGIN_NAME, session.MCP_SERVER) == (plugin, f"plugin:{plugin}:{server}")
+
+
 def test_opencode_tool_references_are_valid():
     # Match only fully-qualified references (skip the `_pe_info` prose shorthand).
-    pattern = re.compile(r"malware_analyzer_([a-z][a-z0-9_]+)")
+    pattern = re.compile(r"malre_([a-z][a-z0-9_]+)")
     referenced = set()
     for md in OC.rglob("*.md"):
         referenced |= set(pattern.findall(md.read_text(encoding="utf-8")))
@@ -124,8 +131,8 @@ def test_an_agent_holds_every_tool_its_own_prompt_names(md):
 
 def test_opencode_config_is_valid_and_names_the_server():
     cfg = json.loads((OC / "opencode.json").read_text(encoding="utf-8"))
-    assert "malware_analyzer" in cfg["mcp"]
-    server = cfg["mcp"]["malware_analyzer"]
+    assert "malre" in cfg["mcp"]
+    server = cfg["mcp"]["malre"]
     assert server["type"] == "local"
     assert isinstance(server["command"], list)  # OpenCode requires an array
     assert server["command"][0] == "uv"
@@ -133,7 +140,7 @@ def test_opencode_config_is_valid_and_names_the_server():
 
 def test_opencode_waits_for_a_long_tool_call():
     # OpenCode 1.x cuts an MCP call off at 60 s unless "timeout" is set; Ghidra runs take minutes.
-    server = json.loads((OC / "opencode.json").read_text(encoding="utf-8"))["mcp"]["malware_analyzer"]
+    server = json.loads((OC / "opencode.json").read_text(encoding="utf-8"))["mcp"]["malre"]
     assert server.get("timeout", 0) >= 3_600_000
 
 

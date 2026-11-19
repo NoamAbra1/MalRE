@@ -257,7 +257,7 @@ async def test_case_vanishing_before_selection_notifies_not_crashes(tmp_cases, m
         assert len(notes) == 1 and notes[0][1].get("severity") == "error"
 
 
-MCP = "mcp__plugin_static-malware-analyzer_static-malware-analyzer__"
+MCP = "mcp__plugin_malre_malre__"
 PERMISSION = run_module.ALLOW
 
 

@@ -90,7 +90,7 @@ def _deny(reason: str) -> None:
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
             "permissionDecisionReason": (
-                f"Blocked by static-malware-analyzer guardrail: {reason}. "
+                f"Blocked by malre guardrail: {reason}. "
                 "Analyze samples via the MCP tools on the VM - never run them on the host."
             ),
         }
