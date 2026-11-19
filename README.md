@@ -18,9 +18,9 @@ Only text ever leaves the VM.
 
 <br />
 
-<img src="docs/assets/tui-findings.png" alt="The reconstructed execution flow and key functions of a real loader, as the agent recovered them, shown in the terminal UI" width="1000" />
+<img src="docs/assets/demo.gif" alt="Demo: obfuscated .NET code and encrypted resource bytes, then the MalRE terminal UI triaging, decompiling and decoding the sample's config, and a MALICIOUS verdict with its evidence" width="1000" />
 
-<sub>A real case: the execution flow and key functions the agent recovered from a BYOVD loader that delivers XWorm.</sub>
+<sub>A real case: a NanoCore RAT client. MalRE decodes its encrypted config (AES, then DES-CBC and Deflate) and cites the evidence for every claim in its verdict.</sub>
 
 </div>
 
