@@ -2,7 +2,7 @@
 name: triage-agent
 description: Binary triage specialist. Use to establish a sample's signature status, compiler/toolchain, packer/protector, and packing state from triage output, and to decide native-vs-managed routing.
 model: sonnet
-tools: Read, mcp__plugin_static-malware-analyzer_static-malware-analyzer__init_case, mcp__plugin_static-malware-analyzer_static-malware-analyzer__triage, mcp__plugin_static-malware-analyzer_static-malware-analyzer__read_state, mcp__plugin_static-malware-analyzer_static-malware-analyzer__update_state
+tools: Read, mcp__plugin_malre_malre__init_case, mcp__plugin_malre_malre__triage, mcp__plugin_malre_malre__read_state, mcp__plugin_malre_malre__update_state
 disallowedTools: Write, Edit
 ---
 

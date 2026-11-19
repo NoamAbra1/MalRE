@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "static-malware-analyzer": {
+    "malre": {
       "command": "uv",
       "args": [
         "run",
