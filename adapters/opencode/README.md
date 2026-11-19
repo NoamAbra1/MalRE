@@ -64,7 +64,7 @@ prompt, so it cannot follow a payload chain.
 
 ## Good to know
 
-- The MCP tools appear as `malware_analyzer_<tool>`, e.g. `malware_analyzer_triage`.
+- The MCP tools appear as `malre_<tool>`, e.g. `malre_triage`.
 - Keep the `timeout` in `opencode.json` (4 hours). Without it, OpenCode 1.x stops every tool
   call after 60 seconds, and Ghidra, FLOSS and capa runs take longer than that.
 - The live TUI in [`tui/`](../../tui/README.md) works with Claude Code only.

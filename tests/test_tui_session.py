@@ -24,10 +24,10 @@ from tui.session import (
 )
 
 SHA = "a" * 64
-MCP_SERVER = "plugin:static-malware-analyzer:static-malware-analyzer"
-MCP_TOOLS = "mcp__plugin_static-malware-analyzer_static-malware-analyzer__"
+MCP_SERVER = "plugin:malre:malre"
+MCP_TOOLS = "mcp__plugin_malre_malre__"
 GOOD_INIT = {
-    "plugins": [{"name": "static-malware-analyzer", "path": "x"}],
+    "plugins": [{"name": "malre", "path": "x"}],
     "slash_commands": [ANALYZE_COMMAND, "help"],
     "plugin_errors": [],
     "mcp_servers": [{"name": MCP_SERVER, "status": "connected"}],
@@ -81,8 +81,8 @@ def test_init_problems_empty_when_all_present(data):
 
 
 @pytest.mark.parametrize("data,needle", [
-    ({**GOOD_INIT, "plugins": []}, "plugin static-malware-analyzer"),
-    (_without("plugins"), "plugin static-malware-analyzer"),
+    ({**GOOD_INIT, "plugins": []}, "plugin malre"),
+    (_without("plugins"), "plugin malre"),
     ({**GOOD_INIT, "slash_commands": ["help"]}, ANALYZE_COMMAND),
     (_without("slash_commands"), ANALYZE_COMMAND),
     ({**GOOD_INIT, "plugin_errors": ["bad manifest"]}, "bad manifest"),
@@ -296,7 +296,7 @@ def test_run_stops_on_init_problems_without_feeding():
     client = FakeClient([_init(bad), _text("never shown")])
     session, model, _, _ = _session(client)
     asyncio.run(session.run())
-    assert model.status == "error" and "plugin static-malware-analyzer" in model.error
+    assert model.status == "error" and "plugin malre" in model.error
     assert "interrupt" in client.calls and client.calls[-1] == "disconnect"
     assert model.events == []
 

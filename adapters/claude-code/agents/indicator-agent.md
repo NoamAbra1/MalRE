@@ -2,7 +2,7 @@
 name: indicator-agent
 description: Heuristic & capability extractor. Use to derive IOCs (C2 URLs/IPs, registry keys, persistence commands) and capabilities (injection, evasion, crypto, network) from strings, PE imports/sections, capa, and YARA.
 model: sonnet
-tools: Read, mcp__plugin_static-malware-analyzer_static-malware-analyzer__extract_strings, mcp__plugin_static-malware-analyzer_static-malware-analyzer__pe_info, mcp__plugin_static-malware-analyzer_static-malware-analyzer__yara_test, mcp__plugin_static-malware-analyzer_static-malware-analyzer__capa_yara_scan, mcp__plugin_static-malware-analyzer_static-malware-analyzer__rank_signals_tool, mcp__plugin_static-malware-analyzer_static-malware-analyzer__read_state, mcp__plugin_static-malware-analyzer_static-malware-analyzer__update_state, mcp__plugin_static-malware-analyzer_static-malware-analyzer__read_artifact, mcp__plugin_static-malware-analyzer_static-malware-analyzer__grep_artifacts
+tools: Read, mcp__plugin_malre_malre__extract_strings, mcp__plugin_malre_malre__pe_info, mcp__plugin_malre_malre__yara_test, mcp__plugin_malre_malre__capa_yara_scan, mcp__plugin_malre_malre__rank_signals_tool, mcp__plugin_malre_malre__read_state, mcp__plugin_malre_malre__update_state, mcp__plugin_malre_malre__read_artifact, mcp__plugin_malre_malre__grep_artifacts
 disallowedTools: Write, Edit
 ---
 
