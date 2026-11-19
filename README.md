@@ -1,6 +1,6 @@
 <div align="center">
 
-# Static Malware Analyzer
+# MalRE
 
 ### An AI agent that reverse-engineers Windows malware without ever running it.
 
@@ -122,7 +122,7 @@ flowchart LR
 If you use a coding agent (Claude Code, OpenCode, Codex, Cursor), paste this into it:
 
 ```text
-Clone https://github.com/NoamAbra1/static-malware-analyzer (skip this if you are already in it),
+Clone https://github.com/NoamAbra1/MalRE (skip this if you are already in it),
 then read INSTALL-AGENT.md and follow it to set up the lab with me.
 ```
 
