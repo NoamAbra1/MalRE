@@ -287,7 +287,7 @@ class RunModel:
         name = clean(short_tool_name(block.name))
         args = block.input if isinstance(block.input, dict) else {}
         if block.name in _AGENT_TOOLS:
-            self._agent_types[block.id] = str(args.get("subagent_type", "unknown"))
+            self._agent_types[block.id] = clean(str(args.get("subagent_type", "unknown")))
             self.open_agents.add(block.id)
         sample = clean(str(args.get("sha256") or self.sha256)).lower()
         phase = self._enter(sample, TOOL_PHASE.get(name))
