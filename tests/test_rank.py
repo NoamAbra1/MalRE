@@ -282,6 +282,20 @@ def test_high_entropy_alone_is_still_a_packing_signal():
     assert "7.85" in ranked[0]["signal"]
 
 
+def test_the_packing_signal_cites_the_code_section_entropy_when_triage_used_it():
+    ranked = rank_signals(triage_results={"is_packed": True, "entropy": 6.1,
+                                          "code_entropy": 7.91})
+    assert "7.91" in ranked[0]["signal"]
+    assert "executable-section" in ranked[0]["rationale"]
+
+
+def test_a_flood_of_yara_offsets_is_cited_briefly_with_the_rest_counted():
+    ranked = rank_signals(yara_matches=[{
+        "rule": "R", "offsets": list(range(0, 200, 4)), "offsets_truncated": 950}])
+    rationale = ranked[0]["rationale"]
+    assert rationale.count("0x") == 5 and "(+995 more)" in rationale
+
+
 def test_an_unpacked_sample_raises_no_packing_signal():
     ranked = rank_signals(triage_results={"is_packed": False, "entropy": 5.0})
     assert ranked == []

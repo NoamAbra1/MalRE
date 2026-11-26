@@ -45,15 +45,20 @@ def parse_hash(stdout: str) -> dict:
         data = json.loads(stdout)
     except ValueError:  # json.JSONDecodeError subclasses ValueError
         return {}
-    keys = ("md5", "sha1", "sha256", "entropy", "size", "ssdeep")
+    keys = ("md5", "sha1", "sha256", "entropy", "size", "ssdeep", "code_entropy")
     return {k: data[k] for k in keys if k in data}
 
 
-_PACKER_TYPES = ("packer", "protector")
+# Every DIE type whose job is to hide the real code. Cryptor, obfuscator and
+# joiner hide it as surely as a packer does.
+_PACKER_TYPES = ("packer", "protector", "cryptor", "obfuscator", "joiner")
+# A stock install engine with the payload in its overlay or resources: Ghidra on
+# it reads the engine, not the payload, but it is not packing.
+_WRAPPER_TYPES = ("installer", "sfx")
 
 
-def _scan_diec_text(stdout: str) -> tuple[str, str, str, list[str]]:
-    compiler, linker, library, packer = "", "", "", ""
+def _scan_diec_text(stdout: str) -> tuple[str, str, str, str, list[str]]:
+    compiler, linker, library, packer, wrapper = "", "", "", "", ""
     detections: list[str] = []
     for line in stdout.splitlines():
         low = line.lower()
@@ -61,6 +66,9 @@ def _scan_diec_text(stdout: str) -> tuple[str, str, str, list[str]]:
         if any(t in low for t in _PACKER_TYPES):
             detections.append(line.strip())
             packer = packer or value
+        elif any(t in low for t in _WRAPPER_TYPES):
+            detections.append(line.strip())
+            wrapper = wrapper or value
         elif "compiler" in low:
             detections.append(line.strip())
             compiler = compiler or value
@@ -70,7 +78,7 @@ def _scan_diec_text(stdout: str) -> tuple[str, str, str, list[str]]:
         elif "library" in low:
             detections.append(line.strip())
             library = library or value
-    return compiler or linker, library, packer, detections
+    return compiler or linker, library, packer, wrapper, detections
 
 
 def _diec_label(value: dict) -> str:
@@ -107,8 +115,11 @@ def parse_diec(stdout: str) -> dict:
     `library` is kept for the same reason. DIE tags the CLR as a library, so a
     .NET assembly can name no compiler at all - only the MSVC linker it carries
     - and `routing_for` needs the library slot to see that it is managed.
+
+    `wrapper` is the first installer/SFX, kept apart from `packer_detected` so a
+    signed NSIS installer is not scored as packed.
     """
-    compiler, linker, library, packer = "", "", "", ""
+    compiler, linker, library, packer, wrapper = "", "", "", "", ""
     detections: list[str] = []
     try:
         data = json.loads(stdout)
@@ -119,6 +130,8 @@ def parse_diec(stdout: str) -> dict:
                 detections.append(_diec_label(value))
                 if vtype in _PACKER_TYPES and not packer:
                     packer = label
+                elif vtype in _WRAPPER_TYPES and not wrapper:
+                    wrapper = label
                 elif vtype == "compiler" and not compiler:
                     compiler = label
                 elif vtype == "linker" and not linker:
@@ -126,11 +139,12 @@ def parse_diec(stdout: str) -> dict:
                 elif vtype == "library" and not library:
                     library = label
     except ValueError:  # json.JSONDecodeError subclasses ValueError
-        compiler, library, packer, detections = _scan_diec_text(stdout)
+        compiler, library, packer, wrapper, detections = _scan_diec_text(stdout)
     return {
         "compiler": compiler or linker,
         "library": library,
         "packer_detected": packer,
+        "wrapper_detected": wrapper,
         "detections": list(dict.fromkeys(d for d in detections if d)),
     }
 
@@ -198,8 +212,14 @@ def run(cfg, transport, case, sample_path: str, sample_format: str = "pe") -> di
     sig = parse_sigcheck(outputs["sigcheck"])
 
     entropy = hashes.get("entropy")
+    code_entropy = hashes.get("code_entropy")
+    # Whole-file entropy counts a signed installer's compressed overlay as packing
+    # and misses a packed stub carrying large plain resources; the code sections
+    # are where packing shows. Whole-file stays the fallback for shellcode, whose
+    # every byte is code.
+    basis = code_entropy if code_entropy is not None else entropy
     is_packed = bool(diec.get("packer_detected")) or (
-        entropy is not None and entropy > ENTROPY_PACKED_THRESHOLD
+        basis is not None and basis > ENTROPY_PACKED_THRESHOLD
     )
 
     # Omitted, not sent empty: _deep_merge replaces wholesale, so an absent
@@ -212,7 +232,7 @@ def run(cfg, transport, case, sample_path: str, sample_format: str = "pe") -> di
     if hashes.get("size"):
         metadata["file_size"] = hashes["size"]
 
-    return {
+    patch = {
         "sample_metadata": metadata,
         "triage_results": {
             "is_signed": sig["is_signed"],
@@ -221,9 +241,20 @@ def run(cfg, transport, case, sample_path: str, sample_format: str = "pe") -> di
             "signing_date": sig["signing_date"],
             "compiler": diec["compiler"],
             "packer_detected": diec["packer_detected"],
+            "wrapper_detected": diec["wrapper_detected"],
             "detections": diec["detections"],
             "is_packed": is_packed,
             "entropy": entropy,
+            "code_entropy": code_entropy,
             "routing": "native" if sample_format != "pe" else routing_for(diec["compiler"], diec["library"]),
         },
     }
+    if diec["wrapper_detected"]:
+        patch["critical_alerts"] = [
+            f"DIE identifies an installer/SFX wrapper ({diec['wrapper_detected']}): "
+            f"the code a decompiler reads is the stock install engine, not the "
+            f"payload. The payload is in the overlay or resources - recover it with "
+            f"extract_child (pe_info overlay / resource_entries give the extent) "
+            f"before drawing conclusions from the decompiled code or capa."
+        ]
+    return patch

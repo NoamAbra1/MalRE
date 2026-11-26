@@ -182,6 +182,9 @@ def _match_addresses(matches) -> list[str]:
     return list(dict.fromkeys(addresses))
 
 
+_LIMITATION_NAMESPACE = "internal/limitation"
+
+
 def parse_capa(stdout: str) -> dict:
     """Parse capa's JSON output (-j flag).
 
@@ -203,6 +206,8 @@ def parse_capa(stdout: str) -> dict:
     names), mbc_mappings ({objective, behavior, id, artifact} from "mbc" meta), and
     capa_matches ({rule, namespace, addresses} from the sibling "matches" key,
     which holds [location, match-tree] pairs).
+    Rules under internal/limitation are not capabilities: they become a
+    top-level critical_alerts entry instead.
     On JSON parse failure returns empty mappings rather than raising.
     """
     try:
@@ -218,6 +223,7 @@ def parse_capa(stdout: str) -> dict:
         }
 
     rules = data.get("rules", {})
+    limitations: list[str] = []
     mappings: list[dict] = []
     mbc_mappings: list[dict] = []
     capabilities: list[str] = []
@@ -226,8 +232,15 @@ def parse_capa(stdout: str) -> dict:
     for rule_name, rule_data in rules.items():
         meta = rule_data.get("meta", {})
 
-        # Collect capability label — prefer namespace, fall back to rule name.
         namespace = meta.get("namespace", "")
+        # capa's own "I could not see this file" rules. With -j capa keeps going
+        # instead of stopping, so a packed stub's near-empty output would read as
+        # a sample with few capabilities.
+        if namespace.startswith(_LIMITATION_NAMESPACE):
+            limitations.append(rule_name)
+            continue
+
+        # Collect capability label — prefer namespace, fall back to rule name.
         capabilities.append(namespace if namespace else rule_name)
 
         # ATT&CK entries appear under "att&ck" (older) or "attack" (newer).
@@ -248,7 +261,7 @@ def parse_capa(stdout: str) -> dict:
                 {"rule": rule_name, "namespace": namespace, "addresses": addresses}
             )
 
-    return {
+    patch = {
         "indicators": {
             "mitre_attack_mappings": mappings,
             "capa_capabilities": capabilities,
@@ -256,20 +269,34 @@ def parse_capa(stdout: str) -> dict:
             "capa_matches": capa_matches,
         }
     }
+    if limitations:
+        patch["critical_alerts"] = [
+            f"capa reports a file limitation ({'; '.join(limitations)}): it analyzed "
+            f"only the code it could see, which for a packed, installer or wrapped "
+            f"sample is the stub. Absent capabilities here are NOT evidence of "
+            f"absence - recover the payload (upx_unpack / extract_child) and run "
+            f"capa_yara_scan on the child."
+        ]
+    return patch
 
 
 _YARA_META_RE = re.compile(r"^(\S+)\s+\[(.*?)\]\s")
 _YARA_SEVERITY_RE = re.compile(r'\bseverity\s*=\s*"([^"]*)"')
-_YARA_STRING_RE = re.compile(r"^0x([0-9a-fA-F]+):")
+_YARA_STRING_RE = re.compile(r"^0x([0-9a-fA-F]+):(\$[\w*]*)?")
 
 
-def parse_yara(stdout: str) -> list[dict]:
-    """Parse ``yara -s -m`` text output into {rule, severity, offsets} records.
+def parse_yara(stdout: str, limit: int = MAX_MATCHES_PER_RULE) -> list[dict]:
+    """Parse ``yara -s -m`` text output into {rule, severity, offsets,
+    identifiers, offsets_truncated} records.
 
     With -m a header line is ``RULE [key="v",...] /path/to/file``; without it,
     ``RULE /path/to/file``. With -s each header is followed by match lines
     ``0xOFFSET:$identifier: <matched bytes>``, which belong to the header above
     them. Sorted by rule name; blank lines ignored.
+
+    ``identifiers[i]`` is the ``$string`` that matched at ``offsets[i]``. Both are
+    cut to *limit* per rule, the cap capa's matches get, and the dropped count is
+    kept in ``offsets_truncated``.
 
     Plain output (neither flag) still parses, so an older log or a hand-run yara
     reads back as rules with no severity and no offsets.
@@ -286,8 +313,13 @@ def parse_yara(stdout: str) -> list[dict]:
         if offset is not None:
             # A match line belongs to the rule header above it. One with no header
             # is malformed output, not a rule - drop it rather than invent one.
-            if current is not None:
+            if current is None:
+                continue
+            if len(current["offsets"]) < limit:
                 current["offsets"].append(int(offset.group(1), 16))
+                current["identifiers"].append(offset.group(2) or "")
+            else:
+                current["offsets_truncated"] += 1
             continue
 
         meta = _YARA_META_RE.match(stripped)
@@ -300,7 +332,9 @@ def parse_yara(stdout: str) -> list[dict]:
             severity = ""
 
         current = found.setdefault(
-            rule_name, {"rule": rule_name, "severity": severity, "offsets": []}
+            rule_name,
+            {"rule": rule_name, "severity": severity, "offsets": [], "identifiers": [],
+             "offsets_truncated": 0},
         )
         if severity and not current["severity"]:
             current["severity"] = severity
@@ -328,5 +362,7 @@ def run(cfg, transport, case, sample_path: str, sample_format: str = "pe") -> di
     patch = {
         "indicators": {**capa_patch["indicators"], "yara_matches": yara_matches},
     }
+    if capa_patch.get("critical_alerts"):
+        patch["critical_alerts"] = capa_patch["critical_alerts"]
     transport.write_text(f"{case.tool_logs}/capa_yara_parsed.json", json.dumps(patch, indent=2))
     return patch

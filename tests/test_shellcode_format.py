@@ -18,7 +18,7 @@ SC = "d" * 64
 def test_floss_and_capa_get_the_shellcode_format(fmt):
     cfg = make_cfg()
     assert strings_floss.build_floss_argv(cfg, SAMPLE, sample_format=fmt) == [
-        "floss.exe", "--format", fmt, SAMPLE]
+        "floss.exe", "-j", "--format", fmt, SAMPLE]
     assert capa_yara.build_capa_argv(cfg, SAMPLE, sample_format=fmt) == [
         "capa.exe", "-j", "-f", fmt, SAMPLE]
 
@@ -75,7 +75,7 @@ def test_op_analyze_passes_the_format_to_format_aware_wrappers(sc_case):
     t, mgr, _ = sc_case
     mcp_server.op_analyze(strings_floss, make_cfg(), t, mgr, SC)
     mcp_server.op_analyze(capa_yara, make_cfg(), t, mgr, SC)
-    assert any(a[:3] == ["floss.exe", "--format", "sc64"] for a in t.ran)
+    assert any(a[:4] == ["floss.exe", "-j", "--format", "sc64"] for a in t.ran)
     assert any(a[:4] == ["capa.exe", "-j", "-f", "sc64"] for a in t.ran)
 
 

@@ -5,9 +5,10 @@ Runs ``strings`` and ``FLOSS`` on the VM, writes raw output to the case
 state patch.
 
 ``run()`` tags every line with the tool that produced it, and ``parse()`` reads
-that tag: an indicator recovered only from FLOSS output is one the sample had
-obfuscated, which is a far stronger signal than the same string sitting in
-plaintext. Extraction itself is otherwise source-agnostic (regex over the
+that tag: an indicator recovered only from FLOSS's decoded, stack or tight
+strings is one the sample had obfuscated, which is a far stronger signal than
+the same string sitting in plaintext. FLOSS's own static strings are tagged
+``floss_static`` and count as plaintext. Extraction itself is otherwise source-agnostic (regex over the
 combined text), so it stays robust to strings/FLOSS format differences.
 
 Wrapper contract (mirror this in every tools/*.py):
@@ -128,9 +129,54 @@ def build_strings_argv(cfg, sample_path: str) -> list[str]:
 
 
 def build_floss_argv(cfg, sample_path: str, sample_format: str = "pe") -> list[str]:
-    if sample_format == "pe":
-        return [cfg.paths.tools["floss"], sample_path]
-    return [cfg.paths.tools["floss"], "--format", sample_format, sample_path]
+    # -j: the text output mixes FLOSS's static strings in with the decoded ones,
+    # and only the JSON says which string came from which extractor.
+    argv = [cfg.paths.tools["floss"], "-j"]
+    if sample_format != "pe":
+        argv += ["--format", sample_format]
+    return argv + [sample_path]
+
+
+# What FLOSS had to decode or rebuild - the only evidence the sample hid a string.
+_FLOSS_DEOBFUSCATED_KEYS = ("stack_strings", "tight_strings", "decoded_strings")
+# Plain bytes in the file. language_strings are Go/Rust strings cut at their real
+# boundaries, which strings.exe runs together: not deobfuscated, just split.
+_FLOSS_STATIC_KEYS = ("static_strings", "language_strings")
+_FLOSS_STATIC_TAG = "floss_static"
+
+
+def floss_lines(stdout: str) -> tuple[list[str], list[str], str | None]:
+    """(tagged lines, hex VAs of the decoding/stack-string functions, error).
+
+    Output that is not FLOSS JSON is tagged static, so nothing is claimed
+    deobfuscated that FLOSS did not say it decoded; the error names why.
+    """
+    try:
+        data = json.loads(stdout)
+        strings = data["strings"]
+    except (ValueError, KeyError, TypeError):
+        return (
+            [f"[{_FLOSS_STATIC_TAG}] {line}" for line in stdout.splitlines()],
+            [],
+            "FLOSS output was not its JSON document, so no string is marked as "
+            "deobfuscated - deobfuscated_only is empty for lack of provenance, not "
+            "evidence the sample hides nothing.",
+        )
+    lines: list[str] = []
+    functions: list[str] = []
+    for key, tag in [(k, _DEOBFUSCATING_TOOL) for k in _FLOSS_DEOBFUSCATED_KEYS] + [
+        (k, _FLOSS_STATIC_TAG) for k in _FLOSS_STATIC_KEYS
+    ]:
+        for entry in strings.get(key) or []:
+            if not isinstance(entry, dict):
+                continue
+            # A decoded string can hold newlines; every piece keeps the tag.
+            lines.extend(f"[{tag}] {part}" for part in str(entry.get("string", "")).splitlines())
+            if tag == _DEOBFUSCATING_TOOL:
+                va = entry.get("decoding_routine", entry.get("function"))
+                if isinstance(va, int) and not isinstance(va, bool):
+                    functions.append(hex(va))
+    return lines, _dedup(functions), None
 
 
 # FLOSS refuses any file larger than this (MAX_FILE_SIZE, hard-coded in FLOSS - there
@@ -359,15 +405,24 @@ def run(cfg, transport, case, sample_path: str, sample_format: str = "pe") -> di
         steps.append(("floss", build_floss_argv(cfg, sample_path, sample_format)))
 
     combined: list[str] = []
+    functions: list[str] = []
+    alerts = [skip_reason] if skip_reason else []
     for tool, argv in steps:
         res = runner.run_tool(cfg, transport, tool, argv, sample_path)
         transport.write_text(f"{case.tool_logs}/{tool}_raw.txt", res.stdout)
-        combined.extend(f"[{tool}] {line}" for line in res.stdout.splitlines())
+        if tool == "floss":
+            lines, functions, error = floss_lines(res.stdout)
+            combined.extend(lines)
+            if error:
+                alerts.append(error)
+        else:
+            combined.extend(f"[{tool}] {line}" for line in res.stdout.splitlines())
 
     # The case root, so the tools' own echoed input path is not reported as an
     # indicator the sample dropped.
     patch = parse("\n".join(combined), exclude=(case.root,))
-    patch["critical_alerts"] = [skip_reason] if skip_reason else []
+    patch["indicators"]["extracted_strings"]["deobfuscation_functions"] = functions
+    patch["critical_alerts"] = alerts
     injected = injection_attempts("\n".join(combined))
     if injected:
         patch["critical_alerts"].append(
