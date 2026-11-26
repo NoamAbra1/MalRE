@@ -107,6 +107,36 @@ def test_the_word_include_outside_a_statement_is_not_an_include(text):
     assert yara_test.validate_rule(text) == text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        'rule a { strings: $r = /"/ condition: $r } include "C:/x.yar" //"',
+        'rule a { strings: $r = /a"b/ condition: $r } include "x.yar" //"',
+        'rule a { strings: $r = /\\/"/ condition: $r } include "x.yar" //"',
+        'rule a { strings: $r = /"/i condition: $r } import "console" //"',
+        'rule a { strings: $r = /"/ condition: $r } import "cuckoo" //"',
+    ],
+)
+def test_a_quote_inside_a_regex_literal_does_not_hide_a_statement(text):
+    # YARA lexes /"/ as a whole regex, so the statement after it is compiled.
+    # Reading the quote as the start of a string would swallow the statement.
+    with pytest.raises(ValueError, match="include|import"):
+        yara_test.validate_rule(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'rule R { strings: $r = /include "x"/ condition: $r }',
+        'rule R { strings: $r = /import\\/"pe"/ condition: $r }',
+        'rule R { strings: $r = /"[^"]+"/ nocase condition: $r }',
+        'rule R { strings: $r = /a\\/b/ condition: $r and filesize \\ 2 > 1 }',
+    ],
+)
+def test_include_or_import_text_inside_a_regex_literal_is_not_a_statement(text):
+    assert yara_test.validate_rule(text) == text
+
+
 @pytest.mark.parametrize("module", ["pe", "math", "hash", "elf", "dotnet", "time"])
 def test_a_useful_module_import_is_accepted(module):
     text = f'import "{module}"\nrule R {{ condition: true }}'

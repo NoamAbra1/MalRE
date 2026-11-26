@@ -48,11 +48,14 @@ MAX_RULE_BYTES = 64 * 1024
 # and a `\r`-only line ending is not a line to `^`. A string or comment is
 # consumed first, so the keyword inside one never matches - a rule hunting the
 # literal text "include" is legitimate. `$include` and `include_x` are
-# identifiers, not the keyword.
+# identifiers, not the keyword. A regex literal is consumed too: YARA divides
+# with `\`, so outside a string `/` only opens a comment or a regex, and a `"`
+# inside /.../ read as a string opener would swallow the statement after it.
 _STATEMENT_RE = re.compile(
     r"\"(?:\\.|[^\"\\\r\n])*\""
     r"|//[^\r\n]*"
     r"|/\*.*?\*/"
+    r"|/(?:\\.|[^/\\\r\n])+/"
     r"|(?<![\w$#@!])(?P<kw>include|import)(?!\w)",
     re.IGNORECASE | re.DOTALL,
 )
