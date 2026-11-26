@@ -248,6 +248,13 @@
           "title": "Deobfuscated Only",
           "type": "array"
         },
+        "deobfuscation_functions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Deobfuscation Functions",
+          "type": "array"
+        },
         "domains": {
           "items": {
             "type": "string"
@@ -779,6 +786,18 @@
     "TriageResults": {
       "additionalProperties": false,
       "properties": {
+        "code_entropy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code Entropy"
+        },
         "compiler": {
           "default": "",
           "title": "Compiler",
@@ -837,6 +856,11 @@
           "default": "",
           "title": "Signing Date",
           "type": "string"
+        },
+        "wrapper_detected": {
+          "default": "",
+          "title": "Wrapper Detected",
+          "type": "string"
         }
       },
       "title": "TriageResults",
@@ -881,12 +905,24 @@
     "YaraMatch": {
       "additionalProperties": false,
       "properties": {
+        "identifiers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Identifiers",
+          "type": "array"
+        },
         "offsets": {
           "items": {
             "type": "integer"
           },
           "title": "Offsets",
           "type": "array"
+        },
+        "offsets_truncated": {
+          "default": 0,
+          "title": "Offsets Truncated",
+          "type": "integer"
         },
         "rule": {
           "default": "",

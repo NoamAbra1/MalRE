@@ -406,7 +406,8 @@ def test_a_match_line_is_not_mistaken_for_a_rule():
 def test_parse_yara_still_reads_plain_output_without_s_or_m():
     # Older logs and a hand-run yara have neither meta brackets nor match lines.
     assert parse_yara("RuleFoo  C:/cases/001/sample/abc.bin") == [
-        {"rule": "RuleFoo", "severity": "", "offsets": []}
+        {"rule": "RuleFoo", "severity": "", "offsets": [], "identifiers": [],
+         "offsets_truncated": 0}
     ]
 
 
@@ -526,3 +527,63 @@ def test_run_tolerates_yara_matching_nothing(cfg, case, sample_path):
     patch = run(cfg, transport, case, sample_path)
 
     assert patch["indicators"]["yara_matches"] == []
+
+
+# --- capa's file-limitation rules are a warning, not a capability ------------ #
+
+def _capa_limited(namespace="internal/limitation/file") -> str:
+    return json.dumps({"rules": {
+        "(internal) packer file limitation": {"meta": {"namespace": namespace}},
+        "contain loop": {"meta": {"namespace": "anti-analysis"}},
+    }})
+
+
+def test_a_capa_limitation_raises_a_critical_alert():
+    [alert] = parse_capa(_capa_limited())["critical_alerts"]
+    assert "(internal) packer file limitation" in alert and "NOT evidence" in alert
+
+
+def test_a_capa_limitation_is_not_reported_as_a_capability():
+    assert parse_capa(_capa_limited())["indicators"]["capa_capabilities"] == ["anti-analysis"]
+
+
+@pytest.mark.parametrize("namespace", ["anti-analysis/packer", "internal/other", ""])
+def test_a_rule_outside_the_limitation_namespace_raises_no_alert(namespace):
+    assert "critical_alerts" not in parse_capa(_capa_limited(namespace))
+
+
+def test_run_carries_the_capa_limitation_alert(cfg, case, sample_path):
+    from core.runner.state import AnalysisState
+
+    transport = FakeTransport(responses={"capa.exe": _capa_limited(), "yara64.exe": ""})
+    patch = run(cfg, transport, case, sample_path)
+    AnalysisState.model_validate(patch)
+    assert len(patch["critical_alerts"]) == 1
+
+
+# --- yara offsets are capped per rule and keep their $identifier -------------- #
+
+def _yara_flood(count: int) -> str:
+    lines = [f"CRC32_table {SAMPLE}"]
+    lines += [f"0x{i * 4:x}:$c{i % 2}: 96 30 07 77" for i in range(count)]
+    return "\n".join(lines)
+
+
+def test_yara_offsets_are_capped_and_the_dropped_count_kept():
+    [m] = parse_yara(_yara_flood(1000))
+    assert (len(m["offsets"]), m["offsets_truncated"]) == (50, 950)
+
+
+def test_a_rule_under_the_cap_is_not_truncated():
+    [m] = parse_yara(_yara_flood(50))
+    assert (len(m["offsets"]), m["offsets_truncated"]) == (50, 0)
+
+
+def test_each_offset_keeps_the_identifier_that_matched_there():
+    m = next(m for m in parse_yara(_YARA_S_M) if m["rule"] == "Heur_Persistence_Run_Key")
+    assert list(zip(m["offsets"], m["identifiers"])) == [(0x1a2b, "$r1"), (0x2000, "$r2")]
+
+
+def test_a_match_line_without_an_identifier_is_still_a_match_not_a_rule():
+    [m] = parse_yara(f"R {SAMPLE}\n0x10: raw")
+    assert (m["offsets"], m["identifiers"]) == ([0x10], [""])

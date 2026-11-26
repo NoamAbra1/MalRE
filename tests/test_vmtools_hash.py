@@ -91,3 +91,49 @@ def test_compute_does_not_raise_when_fuzzy_lib_errors(tmp_path, monkeypatch):
     out = compute(str(p))
     assert "ssdeep" not in out
     assert out["sha256"] == hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# code_entropy: highest entropy of an executable section, via a fake pefile.
+# ---------------------------------------------------------------------------
+
+def _section(characteristics, raw, entropy):
+    return types.SimpleNamespace(Characteristics=characteristics, SizeOfRawData=raw,
+                                 get_entropy=lambda: entropy)
+
+
+def _fake_pefile(sections=None, raises=False):
+    class PE:
+        def __init__(self, path, fast_load=False):
+            if raises:
+                raise ValueError("not a PE")
+            self.sections = sections
+
+        def close(self):
+            pass
+
+    return types.SimpleNamespace(PE=PE)
+
+
+_X, _R = 0x20000000, 0x40000000
+
+
+@pytest.mark.parametrize("sections,expected", [
+    ([_section(_X | _R, 512, 6.1), _section(_X, 512, 7.81234), _section(_R, 512, 7.99)], 7.8123),
+    ([_section(_X, 0, 0.0), _section(_X, 512, 7.5)], 7.5),  # UPX0: no raw bytes
+    ([_section(_R, 512, 7.99)], None),                       # nothing executable
+], ids=["max-of-executable", "skips-empty-raw", "no-executable-section"])
+def test_code_entropy_is_the_highest_executable_section(tmp_path, monkeypatch, sections, expected):
+    p = tmp_path / "pe"
+    p.write_bytes(b"MZ")
+    monkeypatch.setitem(sys.modules, "pefile", _fake_pefile(sections))
+    assert compute(str(p)).get("code_entropy") == expected
+
+
+@pytest.mark.parametrize("pefile_mod", [None, _fake_pefile(raises=True)],
+                         ids=["pefile-missing", "not-a-pe"])
+def test_code_entropy_is_omitted_when_there_are_no_sections_to_read(tmp_path, monkeypatch, pefile_mod):
+    p = tmp_path / "sc"
+    p.write_bytes(b"\xfc\x48\x83")
+    monkeypatch.setitem(sys.modules, "pefile", pefile_mod)
+    assert "code_entropy" not in compute(str(p))
