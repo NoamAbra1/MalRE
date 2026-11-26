@@ -100,8 +100,16 @@ class TriageResults(_Model):
     # per category, so a sample DIE reports as both an installer and a packer
     # used to lose the second entirely.
     detections: list[str] = Field(default_factory=list)
+    # An installer or SFX DIE named ("Installer: Nullsoft Scriptable Install
+    # System"). Not packing: the code is a stock engine, the payload sits in the
+    # overlay or resources.
+    wrapper_detected: str = ""
     is_packed: bool = False
     entropy: float | None = None
+    # Highest entropy of any executable PE section; None for non-PE input or when
+    # pefile could not read the sections. is_packed is decided on this, not on the
+    # whole file, so a compressed overlay or resource does not read as packing.
+    code_entropy: float | None = None
     # "native" | "dotnet" - which decompiler the sample routes to. Defaults to ""
     # rather than "native": an unset routing must not read as a decision triage
     # never made, or a managed sample silently goes to Ghidra.
@@ -134,6 +142,9 @@ class ExtractedStrings(_Model):
     # discard the tag, recording a decoded C2 identically to a plaintext one -
     # yet a deobfuscated indicator is almost never a false positive.
     deobfuscated_only: list[str] = Field(default_factory=list)
+    # Hex VAs of the functions FLOSS decoded or built strings in - where to aim
+    # ghidra_function to read the obfuscation routine itself.
+    deobfuscation_functions: list[str] = Field(default_factory=list)
 
 
 class AttackMapping(_Model):
@@ -150,6 +161,10 @@ class YaraMatch(_Model):
     severity: str = ""
     # File offsets from yara -s. These are the handoff into decode_blob.
     offsets: list[int] = Field(default_factory=list)
+    # The $string that matched at offsets[i], so "$aes_sbox at 0x..." is citable.
+    identifiers: list[str] = Field(default_factory=list)
+    # Matches past the per-rule cap; a table rule can match thousands of times.
+    offsets_truncated: int = 0
 
 
 class CapaMatch(_Model):

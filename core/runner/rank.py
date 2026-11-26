@@ -122,6 +122,9 @@ _DEOBFUSCATED_BONUS = 1
 # be a bigger change than the one this table is making.
 _YARA_SEVERITY_WEIGHT: dict[str, int] = {"high": 4, "medium": 3, "low": 2}
 
+# Offsets cited in one YARA rationale; the full list stays in yara_matches.
+_RATIONALE_OFFSETS = 5
+
 # Score a capability drops to when Ghidra's xrefs show only runtime/stdlib code calls
 # it. Not zero: it stays visible for an analyst who wants to double-check, just last.
 _STDLIB_ONLY_SCORE = 1
@@ -359,11 +362,13 @@ def rank_signals(
 
     if triage_results.get("is_packed"):
         packer = (triage_results.get("packer_detected") or "").strip()
-        entropy = triage_results.get("entropy")
+        code_entropy = triage_results.get("code_entropy")
+        entropy = code_entropy if code_entropy is not None else triage_results.get("entropy")
         signal = packer or (f"entropy {entropy}" if entropy is not None else "packed")
+        basis = "executable-section" if code_entropy is not None else "whole-file"
         rationale = (
             f"packer detected: {packer}" if packer
-            else "no packer named; flagged on whole-file entropy alone"
+            else f"no packer named; flagged on {basis} entropy alone"
         )
         signals.append(RankedSignal(_PACKING_WEIGHT, "packing", signal, rationale))
 
@@ -399,7 +404,10 @@ def rank_signals(
         # that stops at "matched a rule" sends the analyst back to re-run yara.
         offsets = match.get("offsets") or []
         if offsets:
-            rationale += f" at {', '.join(hex(o) for o in offsets)}"
+            more = len(offsets) - _RATIONALE_OFFSETS + (match.get("offsets_truncated") or 0)
+            rationale += f" at {', '.join(hex(o) for o in offsets[:_RATIONALE_OFFSETS])}"
+            if more > 0:
+                rationale += f" (+{more} more)"
         holders = []
         for o in offsets:
             va = _offset_to_va(o, sections, image_base)

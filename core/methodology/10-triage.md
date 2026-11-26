@@ -13,9 +13,19 @@ Interpret:
 - **Compiler/toolchain**: MSVC, MinGW, Delphi, Go, .NET/Mono. This drives
   `triage_results.routing` — managed code → `dotnet_decompile`, native →
   `ghidra_decompile`.
-- **Packer/protector**: UPX, VMProtect, Themida, etc. (`packer_detected`).
-- **Entropy**: `> 7.2` strongly suggests packing/encryption even if no packer is
-  named; `is_packed` already folds both signals.
+- **Packer/protector**: UPX, VMProtect, Themida, etc. (`packer_detected`). Every
+  DIE type that hides code counts: packer, protector, cryptor, obfuscator, joiner.
+- **Installer/SFX** (`wrapper_detected`): NSIS, Inno Setup, a WinRAR SFX. Not
+  packing, and not scored as packing: the code is a stock install engine and
+  the payload is in the overlay or resources. Triage raises a `critical_alerts`
+  entry; recover the payload with `extract_child` before reading anything into
+  the decompiled code or capa results.
+- **Entropy**: `code_entropy` is the highest entropy of any executable section,
+  and `> 7.2` there strongly suggests packing even if no packer is named.
+  `is_packed` already folds the packer and that entropy together. Whole-file
+  `entropy` is reported but only decides `is_packed` when there are no sections
+  to read (shellcode): a compressed overlay or resource raises it without any
+  packing.
 - **`detections`**: every DIE detection in DIE's own wording, with version and
   confidence. `compiler` and `packer_detected` hold only the first per category,
   so read this list before concluding a sample has one packer - an installer

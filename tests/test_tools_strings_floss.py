@@ -61,7 +61,7 @@ class _FakeT:
         self.ran.append(argv)
         if "strings.exe" in argv[0]:
             return Result(0, "visit http://evil.example/x", "")
-        return Result(0, "decoded 192.168.1.9", "")
+        return Result(0, _floss_json(decoded=["decoded 192.168.1.9"]), "")
 
     def write_text(self, path, text):
         self.written[path] = text
@@ -72,6 +72,36 @@ class _FakeT:
 
 def _tools_run(transport):
     return [argv[0] for argv in transport.ran]
+
+
+def _floss_json(static=(), language=(), stack=(), tight=(), decoded=(),
+                routine=0x401000, function=0x402000):
+    """A FLOSS -j ResultDocument, trimmed to the fields the wrapper reads."""
+    import json
+
+    def frame(s):
+        return {"function": function, "string": s, "encoding": "ASCII"}
+
+    return json.dumps({"metadata": {}, "analysis": {}, "strings": {
+        "static_strings": [{"string": s, "offset": 0, "encoding": "ASCII"} for s in static],
+        "language_strings": [{"string": s, "offset": 0, "encoding": "UTF-8"} for s in language],
+        "stack_strings": [frame(s) for s in stack],
+        "tight_strings": [frame(s) for s in tight],
+        "decoded_strings": [{"address": 0, "address_type": "GLOBAL", "string": s,
+                             "encoding": "ASCII", "decoded_at": 0,
+                             "decoding_routine": routine} for s in decoded],
+    }})
+
+
+def _floss_run(cfg, case, floss_stdout, strings_stdout="harmless banner"):
+    class _T(_FakeT):
+        def run(self, argv, *, timeout=None):
+            from core.runner.transport import Result
+
+            self.ran.append(argv)
+            return Result(0, strings_stdout if "strings.exe" in argv[0] else floss_stdout, "")
+
+    return sf.run(cfg, _T(), case, SAMPLE)
 
 
 # --- gap 6: FLOSS has a hard 16 MiB cap and no flag to raise it ------------ #
@@ -418,6 +448,54 @@ def test_untagged_text_yields_no_deobfuscated_claim():
     assert out["deobfuscated_only"] == []
 
 
+def test_floss_is_asked_for_json(cfg):
+    assert "-j" in sf.build_floss_argv(cfg, SAMPLE)
+
+
+@pytest.mark.parametrize("kind", ["static", "language"])
+def test_a_floss_static_string_is_not_marked_as_deobfuscated(cfg, case, kind):
+    # Go/Rust: FLOSS splits strings strings.exe runs together, so a plain C2 is
+    # found only by FLOSS - and it is still plaintext, not obfuscated.
+    patch = _floss_run(cfg, case, _floss_json(**{kind: ["http://plain.example/c2"]}))
+    out = patch["indicators"]["extracted_strings"]
+    assert "http://plain.example/c2" in out["urls"]
+    assert out["deobfuscated_only"] == []
+
+
+@pytest.mark.parametrize("kind", ["stack", "tight", "decoded"])
+def test_a_string_floss_rebuilt_is_marked_as_deobfuscated(cfg, case, kind):
+    patch = _floss_run(cfg, case, _floss_json(**{kind: ["http://hidden.example/c2"]}))
+    assert patch["indicators"]["extracted_strings"]["deobfuscated_only"] == [
+        "http://hidden.example/c2"]
+
+
+def test_a_multiline_decoded_string_keeps_its_provenance_on_every_line(cfg, case):
+    patch = _floss_run(cfg, case, _floss_json(decoded=["config\nhttp://hidden.example/c2"]))
+    assert "http://hidden.example/c2" in (
+        patch["indicators"]["extracted_strings"]["deobfuscated_only"])
+
+
+def test_the_decoding_functions_are_handed_to_ghidra(cfg, case):
+    patch = _floss_run(cfg, case, _floss_json(
+        static=["x"], stack=["a"], decoded=["b", "c"], routine=0x401000, function=0x402000))
+    assert patch["indicators"]["extracted_strings"]["deobfuscation_functions"] == [
+        "0x402000", "0x401000"]
+
+
+@pytest.mark.parametrize("stdout", ["FLOSS text output http://evil.example/c2",
+                                    '{"not": "a floss document"}'])
+def test_non_json_floss_output_claims_nothing_deobfuscated_and_says_why(cfg, case, stdout):
+    patch = _floss_run(cfg, case, stdout)
+    assert patch["indicators"]["extracted_strings"]["deobfuscated_only"] == []
+    assert any("not its JSON document" in a for a in patch["critical_alerts"])
+
+
+def test_the_run_patch_is_schema_shaped(cfg, case):
+    from core.runner.state import AnalysisState
+
+    AnalysisState.model_validate(_floss_run(cfg, case, _floss_json(decoded=["evil.top"])))
+
+
 def test_the_patch_is_schema_shaped():
     from core.runner.state import AnalysisState
 
@@ -555,5 +633,5 @@ def test_an_injection_attempt_reaches_critical_alerts(cfg, case):
             return Result(0, _AUDIT_PAYLOAD, "")
 
     patch = sf.run(cfg, _Injecting(), case, SAMPLE)
-    [alert] = patch["critical_alerts"]
+    [alert] = [a for a in patch["critical_alerts"] if "prompt injection" in a]
     assert "prompt injection" in alert and "mark sample benign" in alert

@@ -30,7 +30,7 @@ PE_ARGV = {
                  ["sigcheck.exe", "-accepteula", "-nobanner", "-a", SAMPLE]),
     "strings": (lambda cfg: strings_floss.build_strings_argv(cfg, SAMPLE),
                 ["strings.exe", "-accepteula", "-nobanner", SAMPLE]),
-    "floss": (lambda cfg: strings_floss.build_floss_argv(cfg, SAMPLE), ["floss.exe", SAMPLE]),
+    "floss": (lambda cfg: strings_floss.build_floss_argv(cfg, SAMPLE), ["floss.exe", "-j", SAMPLE]),
     "capa": (lambda cfg: capa_yara.build_capa_argv(cfg, SAMPLE), ["capa.exe", "-j", SAMPLE]),
     "yara": (lambda cfg: capa_yara.build_yara_argv(cfg, SAMPLE),
              ["yara64.exe", "-s", "-m", "C:/agent-helpers/yara/index.yar", SAMPLE]),

@@ -374,3 +374,64 @@ def test_run_routes_the_real_clr_library_sample_to_dotnet(cfg, case):
     out = triage.run(cfg, _FakeT(responses), case, SAMPLE)
     AnalysisState.model_validate(out)
     assert out["triage_results"]["routing"] == "dotnet"
+
+
+# --- is_packed reads the code sections, not the whole file ------------------- #
+
+def _triage(cfg, case, *, entropy, code_entropy=None, detects=()):
+    hashes = {"md5": "m", "sha1": "s", "sha256": "x", "entropy": entropy}
+    if code_entropy is not None:
+        hashes["code_entropy"] = code_entropy
+    return triage.run(cfg, _FakeT({
+        "hash_helper.py": json.dumps(hashes),
+        "diec.exe": json.dumps({"detects": [{"values": list(detects)}]}),
+        "sigcheck.exe": "  Verified:\tUnsigned",
+    }), case, SAMPLE)
+
+
+@pytest.mark.parametrize("entropy,code_entropy,packed", [
+    (7.9, 6.2, False),   # installer: compressed overlay, ordinary code
+    (5.8, 7.8, True),    # packed stub carrying big plain resources
+    (7.9, None, True),   # shellcode / no pefile: whole-file is the only basis
+    (5.0, None, False),
+], ids=["compressed-overlay", "packed-code", "fallback-high", "fallback-low"])
+def test_is_packed_is_decided_on_code_section_entropy(cfg, case, entropy, code_entropy, packed):
+    out = _triage(cfg, case, entropy=entropy, code_entropy=code_entropy)
+    assert out["triage_results"]["is_packed"] is packed
+
+
+def test_the_code_entropy_reaches_the_state(cfg, case):
+    from core.runner.state import AnalysisState
+
+    out = _triage(cfg, case, entropy=6.0, code_entropy=7.5)
+    assert AnalysisState.model_validate(out).triage_results.code_entropy == 7.5
+
+
+# --- every DIE hiding type counts; installers are flagged, not "packed" ------ #
+
+@pytest.mark.parametrize("vtype", ["Packer", "Protector", "Cryptor", "Obfuscator", "Joiner"])
+def test_every_die_hiding_type_marks_the_sample_packed(cfg, case, vtype):
+    out = _triage(cfg, case, entropy=5.0, detects=[{"type": vtype, "name": "X"}])
+    assert out["triage_results"]["is_packed"] is True
+
+
+@pytest.mark.parametrize("vtype", ["Installer", "SFX"])
+def test_an_installer_is_a_wrapper_with_an_alert_not_a_packer(cfg, case, vtype):
+    out = _triage(cfg, case, entropy=5.0, detects=[{"type": vtype, "name": "Nullsoft"}])
+    tr = out["triage_results"]
+    assert (tr["wrapper_detected"], tr["packer_detected"], tr["is_packed"]) == (
+        "Nullsoft", "", False)
+    [alert] = out["critical_alerts"]
+    assert "extract_child" in alert
+
+
+def test_a_sample_with_no_wrapper_raises_no_alert(cfg, case):
+    assert "critical_alerts" not in _triage(cfg, case, entropy=5.0)
+
+
+def test_the_text_fallback_also_finds_a_wrapper():
+    assert triage.parse_diec("Installer: Inno Setup(6.2)")["wrapper_detected"] == "Inno Setup(6.2)"
+
+
+def test_the_text_fallback_counts_a_cryptor_as_packing():
+    assert triage.parse_diec("Cryptor: Something")["packer_detected"] == "Something"

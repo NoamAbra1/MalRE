@@ -36,6 +36,31 @@ def _fuzzy_hash(path: str) -> str | None:
         return None
 
 
+_SCN_MEM_EXECUTE = 0x20000000
+
+
+def _code_entropy(path: str) -> float | None:
+    """Highest entropy of any executable PE section with raw data. Never raises.
+
+    None for non-PE input (a shellcode child) or when ``pefile`` is missing, so
+    triage falls back to whole-file entropy rather than inventing a value.
+    """
+    try:
+        import pefile
+
+        pe = pefile.PE(path, fast_load=True)
+        try:
+            values = [
+                s.get_entropy() for s in pe.sections
+                if s.Characteristics & _SCN_MEM_EXECUTE and s.SizeOfRawData
+            ]
+        finally:
+            pe.close()
+    except Exception:
+        return None
+    return round(max(values), 4) if values else None
+
+
 def compute(path: str) -> dict:
     md5, sha1, sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
     counts = [0] * 256
@@ -63,6 +88,9 @@ def compute(path: str) -> dict:
         "size": total,
         "entropy": round(entropy, 4),
     }
+    code_entropy = _code_entropy(path)
+    if code_entropy is not None:
+        result["code_entropy"] = code_entropy
     ssdeep_hash = _fuzzy_hash(path)
     if ssdeep_hash is not None:
         result["ssdeep"] = ssdeep_hash
