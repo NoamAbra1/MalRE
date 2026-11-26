@@ -78,6 +78,19 @@ def test_active_tool_names_the_subagent_between_its_calls(m):
     assert m.active_tool == "decompiler agent"
 
 
+@pytest.mark.parametrize("subagent_type, shown", [
+    ("re\x1b]0;PWN\x07agent", "re]0;PWNagent agent"),
+    ("re\x1b]52;c;aGk=\x1b\\agent", "re]52;c;aGk=\\agent agent"),
+    ("re\x1b[2Jagent", "re[2Jagent agent"),
+    ("re‮agent", "reagent agent"),
+])
+def test_active_tool_strips_control_characters_from_the_subagent_name(m, subagent_type, shown):
+    # The top bar is written to the analyst's terminal; an ESC here would be an
+    # escape sequence (window title, clipboard), not text.
+    m.feed(_assistant([ToolUseBlock("ag", "Agent", {"subagent_type": subagent_type})]))
+    assert m.active_tool == shown
+
+
 def test_earlier_phase_tool_stays_in_current_phase(m):
     _call(m, "ghidra_decompile", "0")
     _call(m, "decode_blob", "1")
